@@ -26,7 +26,8 @@ export async function pickModels() {
       .sort((a, b) => parseFloat(b.split("-")[1]) - parseFloat(a.split("-")[1]));
   } catch { /* fall through to alias */ }
   // newest flash models first, then the stable alias as the last resort
-  const out = [...list.slice(0, 3), "gemini-flash-latest"].filter((m, i, a) => a.indexOf(m) === i);
+  // stable alias first (newest preview models are often slow/overloaded), then newest discovered ones
+  const out = ["gemini-flash-latest", ...list.slice(0, 3)].filter((m, i, a) => a.indexOf(m) === i);
   if (list.length) cachedModels = out;
   return out;
 }
@@ -35,20 +36,21 @@ const isBusy = (e) => /503|429|overload|high demand|unavailable|quota|timeout|fe
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /** Try each model; on "busy" errors retry with backoff, then fall back to the next model. */
-export async function generateWithFallback(parts, deadline = Date.now() + 45000) {
+export async function generateWithFallback(parts, deadline = Date.now() + 45000, minLeft = 6000) {
   const models = await pickModels();
   let lastErr;
   for (const m of models) {
     for (let attempt = 0; attempt < 2; attempt++) {
       const left = deadline - Date.now();
-      if (left < 6000) throw lastErr || new Error("Gemini abhi busy hai (503) — thodi der baad try karo");
+      if (left < minLeft) throw lastErr || new Error("Gemini abhi busy hai (503) — thodi der baad try karo");
       try {
-        const model = genAI.getGenerativeModel({ model: m }, { timeout: Math.min(30000, left - 2000) });
+        const model = genAI.getGenerativeModel({ model: m }, { timeout: Math.min(24000, left - 2000) });
         return await model.generateContent(parts);
       } catch (e) {
         lastErr = e;
         if (!isBusy(e)) throw e;
-        await sleep(Math.min(2000 * (attempt + 1), Math.max(0, deadline - Date.now() - 6000)));
+        if (/abort/i.test(String(e?.message))) break; // too slow on this model -> try the next one
+        await sleep(Math.min(2000 * (attempt + 1), Math.max(0, deadline - Date.now() - minLeft)));
       }
     }
   }
@@ -70,14 +72,38 @@ export async function generate({ base64, mimeType, prompt }) {
   return result.response.text();
 }
 
+// Short budget for the small 3-part calls (Vercel Hobby = 10s per function).
+const shortBudget = () => Date.now() + (Number(process.env.AI_BUDGET_MS) || 8500);
+const parseJson = (r) => JSON.parse(r.response.text().replace(/```json|```/g, "").trim());
+
+/** Part 1: only WHEN stance / impact / follow-through happen (tiny answer = fast). */
+export async function analyzeTimingWithGemini(frames, { category = "batting", shotType = "", handedness = "right" } = {}) {
+  const subject = category === "bowling" ? "bowler" : category === "fielding" ? "fielder" : "batsman";
+  const times = frames.map((f) => f.t);
+  const prompt = `${frames.length} frames (time order, labelled with seconds) of a ${handedness}-handed ${subject}, claimed shot: ${shotType || "unknown"}. Reply STRICT JSON only: {"shot_type":"actual shot name","stance_time":<one of ${times.join(", ")}>,"impact_time":<one of the times>,"follow_through_time":<one of the times>,"confidence":"high|medium|low","camera_angle":"side-on|front-on|behind|other"}. stance=ready before action, impact=bat-ball contact/release, follow_through=finish after impact.`;
+  const parts = [prompt];
+  frames.forEach((f, i) => { parts.push(`Frame ${i + 1} t=${f.t}s`); parts.push({ inlineData: { data: f.b64, mimeType: "image/jpeg" } }); });
+  return parseJson(await generateWithFallback(parts, shortBudget(), 2500));
+}
+
+/** Parts 2-4: feedback for ONE phase from 1-2 frames. */
+export async function analyzePhaseWithGemini(frames, phase, { category = "batting", shotType = "", handedness = "right" } = {}) {
+  const subject = category === "bowling" ? "bowler" : category === "fielding" ? "fielder" : "batsman";
+  const label = { stance: "STANCE / set-up", impact: "IMPACT (contact/release)", followThrough: "FOLLOW-THROUGH (finish)" }[phase] || phase;
+  const prompt = `Cricket coach. ${frames.length} consecutive frames (a very short clip, time order) of a ${handedness}-handed ${subject} around the ${label} moment of a ${shotType || "shot"}. Judge ONLY this moment (head, balance, feet, arms/bat position). Reply STRICT JSON only: {"score":<0-100>,"what_was_good":["short Hinglish"],"what_was_wrong":["short Hinglish"],"how_to_fix":["short Hinglish drill/fix per mistake"]}. Max 2 items per list. If the ${subject} is not clearly visible return empty lists and score 0.`;
+  const parts = [prompt];
+  frames.forEach((f, i) => { parts.push(`Frame ${i + 1}`); parts.push({ inlineData: { data: f.b64, mimeType: "image/jpeg" } }); });
+  return parseJson(await generateWithFallback(parts, shortBudget(), 2500));
+}
+
 /** Pro Deep Scan: a handful of timestamped JPEG frames instead of the whole video (fast, small). */
-export async function analyzeFramesWithGemini(frames, { category = "batting", shotType = "", handedness = "right" } = {}) {
+export async function analyzeFramesWithGemini(frames, { category = "batting", shotType = "", handedness = "right", refs = [] } = {}) {
   const deadline = Date.now() + 50000;
   const subject = category === "bowling" ? "bowler" : category === "fielding" ? "fielder" : "batsman";
   const times = frames.map((f) => f.t);
   const prompt = `
 You are an expert cricket biomechanics coach. Below are ${frames.length} frames, in time order, from ONE short ${category} video of a ${handedness}-handed ${subject} (claimed shot: ${shotType || "unknown"}). Each frame is labelled with its time in seconds.
-Only judge the ${subject}; ignore other players.
+Only judge the ${subject}; ignore other players.${refs.length ? `\nFIRST you get ${refs.length} REFERENCE sequence(s) showing CORRECT technique for this shot (frames in time order). THEN you get the player's frames. Compare the player against the reference: body position, balance, head, front foot, bat path, follow-through. Say what matches, what is different/wrong, and how to fix it. Never mention that a reference was shown; speak as a coach.` : ""}
 
 Return STRICT JSON only (no markdown):
 {
@@ -87,6 +113,7 @@ Return STRICT JSON only (no markdown):
  "follow_through_time": <number, pick from the frame times — after impact, movement finishing>,
  "what_was_good": [ "short Hinglish points" ],
  "what_was_wrong": [ "short Hinglish points" ],
+ "how_to_fix": [ "short, practical Hinglish fixes/drills, one per mistake" ],
  "score": <integer 0-100 technique score>,
  "confidence": "high" | "medium" | "low",
  "camera_angle": "side-on" | "front-on" | "behind" | "other"
@@ -94,6 +121,11 @@ Return STRICT JSON only (no markdown):
 If the ${subject} is not clearly visible, set confidence "low". Do not invent numbers you cannot see.
 `.trim();
   const parts = [prompt];
+  refs.forEach((rf, k) => {
+    parts.push(`REFERENCE ${k + 1} (correct technique):`);
+    rf.forEach((f, i) => { parts.push(`Ref ${k + 1} frame ${i + 1}`); parts.push({ inlineData: { data: f.b64, mimeType: "image/jpeg" } }); });
+  });
+  if (refs.length) parts.push("PLAYER frames (judge these):");
   frames.forEach((f, i) => {
     parts.push(`Frame ${i + 1} — t=${f.t}s`);
     parts.push({ inlineData: { data: f.b64, mimeType: "image/jpeg" } });
