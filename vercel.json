@@ -8,6 +8,9 @@
   "functions": {
     "api/analyze-video-gemini.js": {
       "maxDuration": 60
+    },
+    "api/analyze-phases.js": {
+      "maxDuration": 60
     }
   }
 }
