@@ -10,8 +10,7 @@ import { runCoachingLoop } from "../lib/coachSession";
 import { safeFileName } from "../lib/safeFileName";
 import { analyzeBallLine } from "../lib/ballTracking";
 import { detectBallInVideo } from "../lib/ballDetector";
-import { sampleFramesForAI } from "../lib/frameSampler";
-import { fetchReferenceProfile, extractPhaseAngles, compareToReference } from "../lib/referenceLibrary";
+import { sampleFramesForAI, sampleFramesAt } from "../lib/frameSampler";
 import CoachResultScreen from "./CoachResultScreen";
 import { C, GlassCard, SolidButton, AdSlot, Pill, InfoHint, SettingsCard } from "../components/ui";
 
@@ -148,17 +147,42 @@ export default function AnalyzeScreen({ isPaid, onPlanReady, setTab }) {
         setStep("Gemini AI frames dekh raha hai...");
         const { data: sessionData } = await supabase.auth.getSession();
         const token = sessionData?.session?.access_token;
-        const res = await fetch("/api/analyze-video-gemini", {
-          method: "POST",
-          headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-          body: JSON.stringify(aiFrames ? { frames: aiFrames, category, shotType, handedness } : { storagePath: path, category, shotType, handedness }),
-        });
-        const raw = await res.text();
+        const postJson = async (endpoint, body) => {
+          const res = await fetch(endpoint, { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` }, body: JSON.stringify(body) });
+          const raw = await res.text();
+          let out;
+          try { out = JSON.parse(raw); } catch {
+            throw new Error(`Server ne jawab nahi diya (timeout ya crash). Dobara try karo. [${res.status}] ${raw.slice(0, 80)}`);
+          }
+          if (!res.ok) throw new Error(out.error || "Gemini analysis fail ho gayi.");
+          return out;
+        };
         let json;
-        try { json = JSON.parse(raw); } catch {
-          throw new Error(`Server ne jawab nahi diya (timeout ya crash). Dobara try karo. [${res.status}] ${raw.slice(0, 80)}`);
+        if (["pro_99", "video_499", "special_coach"].includes(planTier) && aiFrames) {
+          // ₹99: Gemini sirf 3 moments chunta hai (stance / impact / follow-through) — baaki kaam MediaPipe + hamare rules.
+          // ₹499+: Gemini 3 chhote hisso (stance / impact / follow-through ke mini-clips) alag-alag dekhta hai — time-out se bachne ke liye.
+          const timing = await postJson("/api/analyze-phases", { mode: "timing", frames: aiFrames, category, shotType, handedness });
+          json = { ...timing, category, correct: [], incorrect: [], fixes: [], score: null };
+          const defs = [["stance", timing.stanceSec], ["impact", timing.contactSec], ["followThrough", timing.followThroughSec]];
+          if (planTier !== "pro_99" && defs.every(([, t]) => typeof t === "number") && timing.stanceSec < timing.contactSec && timing.contactSec < timing.followThroughSec) {
+            setStep("Stance, impact aur follow-through alag-alag check ho rahe hain...");
+            const results = await Promise.all(defs.map(async ([ph, t]) => {
+              try {
+                const fr = await sampleFramesAt(file, [t - 0.2, t - 0.07, t + 0.07, t + 0.2], { width: 512, quality: 0.6 });
+                return await postJson("/api/analyze-phases", { mode: "phase", ticket: timing.ticket, phase: ph, frames: fr, category, shotType, handedness });
+              } catch { return null; }
+            }));
+            const ok = results.filter(Boolean);
+            json.correct = ok.flatMap((r) => r.correct);
+            json.incorrect = ok.flatMap((r) => r.incorrect);
+            json.fixes = ok.flatMap((r) => r.fixes);
+            const scores = ok.map((r) => r.score).filter((x) => x > 0);
+            json.score = scores.length ? Math.round(scores.reduce((x, y) => x + y, 0) / scores.length) : null;
+            json.phaseText = ok.length > 0;
+          }
+        } else {
+          json = await postJson("/api/analyze-video-gemini", aiFrames ? { frames: aiFrames, category, shotType, handedness } : { storagePath: path, category, shotType, handedness });
         }
-        if (!res.ok) throw new Error(json.error || "Gemini analysis fail ho gayi.");
         geminiJson = json;
         const hs = [json.stanceSec, json.contactSec, json.followThroughSec];
         if (hs.every((x) => typeof x === "number") && hs[0] < hs[1] && hs[1] < hs[2]) {
@@ -221,26 +245,23 @@ export default function AnalyzeScreen({ isPaid, onPlanReady, setTab }) {
           r.ballLine = analyzeBallLine(trackedBall?.trajectory, batsmanX, feetY);
         }
 
-        // ₹499+: compare the user's phase angles with the private reference library
-        // (angle numbers only — the app never shows or mentions the reference videos).
-        if (["video_499", "special_coach"].includes(planTier)) {
-          try {
-            setStep("Sahi technique ke saath compare ho raha hai...");
-            const camRaw = String(geminiJson?.cameraAngleDetected || "").toLowerCase();
-            const cam = camRaw.includes("front") ? "front-on" : camRaw.includes("behind") || camRaw.includes("back") ? "behind" : "side-on";
-            const profile = await fetchReferenceProfile(category, shotType, cam);
-            if (profile) {
-              const ph = extractPhaseAngles(frames, category, handedness);
-              const cmp = compareToReference(ph.phases, profile, category);
-              if (cmp.compared >= 4) {
-                r.correct = [...(r.correct || []), ...cmp.correct];
-                r.incorrect = [...(r.incorrect || []), ...cmp.incorrect];
-                r.issues = [...(r.issues || []), ...cmp.issues].sort((a, b) => b.severity - a.severity);
-                if (cmp.similarity != null) r.score = Math.round(r.score * 0.5 + cmp.similarity * 0.5);
-                r.referenceUsed = { n: profile.n, similarity: cmp.similarity, exactCamera: profile.exact };
-              }
-            }
-          } catch { /* reference compare is a bonus; normal result still shows */ }
+        // ₹99: Gemini ka stance / impact / follow-through feedback MediaPipe ke result ke saath judta hai.
+        if (geminiJson?.phaseText) {
+          const fixes = (geminiJson.fixes || []).map((x) => `Sudhaar: ${x}`);
+          r.correct = [...(r.correct || []), ...geminiJson.correct];
+          r.incorrect = [...(r.incorrect || []), ...geminiJson.incorrect, ...fixes];
+          r.issues = [...(r.issues || []), ...issuesFromGeminiIncorrect(geminiJson.incorrect, category)].sort((a, b) => b.severity - a.severity);
+          if (geminiJson.score != null) r.score = Math.round(r.score * 0.5 + geminiJson.score * 0.5);
+        }
+
+        // ₹499+: Gemini already compared the player's frames with our private reference shots.
+        if (geminiJson?.referenceUsed) {
+          const fixes = (geminiJson.fixes || []).map((x) => `Sudhaar: ${x}`);
+          r.correct = geminiJson.correct?.length ? geminiJson.correct : r.correct;
+          r.incorrect = [...(geminiJson.incorrect || []), ...fixes];
+          r.issues = issuesFromGeminiIncorrect(geminiJson.incorrect || [], category);
+          r.score = Math.max(0, Math.min(100, Math.round(Number(geminiJson.score) || r.score)));
+          r.referenceUsed = true;
         }
 
         // Capture all THREE phase frames — stance, impact, follow-through —
