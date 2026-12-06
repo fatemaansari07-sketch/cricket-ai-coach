@@ -200,4 +200,4 @@ export default function AcademyScreen() {
       </div>
     </div>
   );
-}
+      }
