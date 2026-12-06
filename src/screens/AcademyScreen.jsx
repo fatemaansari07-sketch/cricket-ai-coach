@@ -474,6 +474,7 @@ export default function AnalyzeScreen({ isPaid, onPlanReady, setTab }) {
             {loading ? <Sparkles size={16} className="animate-pulse" /> : <Play size={16} />}
             {loading ? (step || "Analyze ho raha hai...") : "Analyze Karo"}
           </SolidButton>
+          <div className="text-center" style={{ fontSize: 10, color: C.muted }}>build: frame-picker v2</div>
         </>
       )}
 
