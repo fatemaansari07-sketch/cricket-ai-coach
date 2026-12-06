@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 
 const PHASES = [
   { key: "stance", label: "Stance", hint: "Batsman ready khada hai, shot shuru nahi hua" },
@@ -41,8 +42,8 @@ export default function PhasePicker({ file, initial, onConfirm, onSkip }) {
   const valid = times.stance != null && times.stance < times.impact && times.impact < times.followThrough;
   const cur = times[active] ?? now;
 
-  return (
-    <div style={{ position: "fixed", inset: 0, zIndex: 1000, background: "#05070B", color: "#fff", overflowY: "auto", padding: 16 }}>
+  return createPortal(
+    <div style={{ position: "fixed", inset: 0, zIndex: 2147483000, background: "#05070B", color: "#fff", overflowY: "auto", padding: 16 }}>
       <div style={{ maxWidth: 520, margin: "0 auto" }}>
         <div style={{ fontWeight: 800, fontSize: 18, marginBottom: 4 }}>Exact frame chuno</div>
         <div style={{ fontSize: 13, opacity: 0.75, marginBottom: 12 }}>
@@ -75,6 +76,7 @@ export default function PhasePicker({ file, initial, onConfirm, onSkip }) {
           Auto rehne do
         </button>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }
