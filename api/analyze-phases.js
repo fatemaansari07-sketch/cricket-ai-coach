@@ -46,7 +46,7 @@ export default async function handler(req, res) {
         return reply(res, 502, { error: `AI timing fail hui [part 1]: ${msg} (credit wapas kar diya)` });
       }
       const id = randomUUID();
-      await admin.from('ai_analysis_cache').insert({ video_hash: `ticket:${id}`, engine: 'ticket', result: { user_id: userId, remaining: 3, exp: Date.now() + 10 * 60 * 1000 } });
+      await admin.from('ai_analysis_cache').insert({ video_hash: `ticket:${id}`, engine: 'ticket', result: { user_id: userId, remaining: 8, exp: Date.now() + 10 * 60 * 1000 } });
       const n = (v) => (typeof v === 'number' ? v : null);
       return reply(res, 200, {
         ticket: id, shotType: ai.shot_type || shotType, confidence: ['high', 'medium'].includes(ai.confidence) ? ai.confidence : 'low',
@@ -54,6 +54,19 @@ export default async function handler(req, res) {
         stanceSec: n(ai.stance_time), contactSec: n(ai.impact_time), followThroughSec: n(ai.follow_through_time),
         creditsRemaining: Number(credit.remaining ?? 0), tier,
       });
+    }
+
+    if (mode === 'refine') {
+      // Second, denser look around the shot to pin down the exact moments (no extra credit).
+      if (!asFrames(frames, 16) || frames.length < 4 || typeof ticket !== 'string') return reply(res, 400, { error: 'Request galat hai.' });
+      const key = `ticket:${ticket}`;
+      const { data: row } = await admin.from('ai_analysis_cache').select('result').eq('video_hash', key).maybeSingle();
+      const t = row?.result;
+      if (!t || t.user_id !== userId || t.exp < Date.now() || t.remaining < 1) return reply(res, 403, { error: 'Analysis ka session khatam ho gaya. Dobara Analyze karo.' });
+      await admin.from('ai_analysis_cache').update({ result: { ...t, remaining: t.remaining - 1 } }).eq('video_hash', key);
+      const ai = await analyzeTimingWithGemini(frames, { category, shotType, handedness });
+      const n = (v) => (typeof v === 'number' ? v : null);
+      return reply(res, 200, { stanceSec: n(ai.stance_time), contactSec: n(ai.impact_time), followThroughSec: n(ai.follow_through_time) });
     }
 
     if (mode === 'phase') {
