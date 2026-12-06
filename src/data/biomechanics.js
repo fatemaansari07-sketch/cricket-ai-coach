@@ -107,6 +107,12 @@ export const FOLLOW_THROUGH_RANGES = {
   },
 };
 
+// Head tilt (nose vs shoulders) is meaningless in side-on videos (head naturally leans forward ~60°),
+// so it is NOT used for judging. Remove it from every rule set.
+for (const set of [IDEAL_RANGES, STANCE_RANGES, FOLLOW_THROUGH_RANGES]) {
+  for (const c of Object.keys(set)) delete set[c].headTiltDeg;
+}
+
 function angleBetween(a, b, c) {
   // angle at point b, formed by points a-b-c, in degrees
   const ab = { x: a.x - b.x, y: a.y - b.y };
@@ -236,7 +242,7 @@ export function evaluatePose(landmarks, category, handedness = "right") {
  *
  * frames: [{ t, landmarks }, ...] as returned by extractPoseSequenceFromVideo
  */
-export function evaluatePoseSequence(frames, category, handedness = "right") {
+export function evaluatePoseSequence(frames, category, handedness = "right", phaseHints = null) {
   const rules = IDEAL_RANGES[category];
 
   if (!frames || frames.length === 0) {
@@ -261,7 +267,7 @@ export function evaluatePoseSequence(frames, category, handedness = "right") {
   const { correct, incorrect, score, issues } = scoreAngles(angles, rules, category, "mid");
 
   // Pick phases from actual movement, not fixed percentages.
-  const detectedPhases = detectMovementPhases(frames, category);
+  const detectedPhases = detectMovementPhases(frames, category, phaseHints);
   const midFrameIndex = detectedPhases.impactIndex;
   const skeletonLandmarks = frames[midFrameIndex]?.landmarks || null;
   const skeletonAtSeconds = frames[midFrameIndex]?.t ?? null;
