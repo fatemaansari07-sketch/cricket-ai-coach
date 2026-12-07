@@ -13,34 +13,34 @@ export const IDEAL_RANGES = {
     headTiltDeg: { min: -8, max: 8, label: "Head position", tip: (v, ok) => ok
       ? `Head bilkul seedha hai (${v}° tilt) — isse eyes ball ki line par rehte hain, timing aur shot selection dono better honge.`
       : `Head ${v}° tilt kar raha hai (ideal: -8° se 8°). Isse eyes ball ki line se hat jaate hain — agar nahi sudhara to bowled ya LBW hone ka risk badhega, aur mishit shots catch out hone ka chance badha denge.` },
-    frontElbowDeg: { min: 90, max: 150, label: "Front elbow", tip: (v, ok) => ok
+    frontElbowDeg: { min: 80, max: 180, label: "Front elbow", tip: (v, ok) => ok
       ? `Front elbow ${v}° par hai — bat seedhi line me aa rahi hai, isse shots ka control aur power dono achhe milenge.`
-      : `Front elbow sirf ${v}° hai (ideal: 90°-150°). Isse bat ka swing seedha nahi rehta — agar nahi sudhara to shots hawa me uthenge aur catch out hone ke chances badh jaayenge.` },
-    frontKneeDeg: { min: 140, max: 175, label: "Front knee / weight transfer", tip: (v, ok) => ok
+      : `Front elbow sirf ${v}° hai (ideal: 80°+). Isse bat ka swing seedha nahi rehta — agar nahi sudhara to shots hawa me uthenge aur catch out hone ke chances badh jaayenge.` },
+    frontKneeDeg: { min: 100, max: 180, label: "Front knee / weight transfer", tip: (v, ok) => ok
       ? `Front knee ${v}° par braced hai — weight sahi tarike se front foot par gaya, shot me power aur balance dono milega.`
-      : `Front knee sirf ${v}° hai (ideal: 140°+). Weight abhi bhi back foot par lag raha hai — agar nahi sudhara to shots weak jayenge aur mistiming se jaldi out hone ka risk badhega.` },
+      : `Front knee sirf ${v}° hai (ideal: 100°+). Weight abhi bhi back foot par lag raha hai — agar nahi sudhara to shots weak jayenge aur mistiming se jaldi out hone ka risk badhega.` },
   },
   bowling: {
     headTiltDeg: { min: -10, max: 10, label: "Head position", tip: (v, ok) => ok
       ? `Head stable hai (${v}° tilt) release ke time — line aur length dono consistent rahenge.`
       : `Head ${v}° tilt hai (ideal: -10° se 10°). Isse balance bigadta hai — agar nahi sudhara to line/length gadbad hogi, aur batsman ko free runs/boundaries milne ka chance badh jaayega.` },
-    frontElbowDeg: { min: 150, max: 180, label: "Front arm", tip: (v, ok) => ok
+    frontElbowDeg: { min: 120, max: 180, label: "Front arm", tip: (v, ok) => ok
       ? `Front arm ${v}° par seedha hai — accha high-arm release, ball par control aur bounce dono milega.`
-      : `Front arm sirf ${v}° hai (ideal: 150°+). Release ke time target ki taraf pointing nahi hai — agar nahi sudhara to line consistently off rahegi, aur wickets milne ke chances kam ho jaayenge.` },
-    frontKneeDeg: { min: 155, max: 180, label: "Front leg brace", tip: (v, ok) => ok
+      : `Front arm sirf ${v}° hai (ideal: 120°+). Release ke time target ki taraf pointing nahi hai — agar nahi sudhara to line consistently off rahegi, aur wickets milne ke chances kam ho jaayenge.` },
+    frontKneeDeg: { min: 135, max: 180, label: "Front leg brace", tip: (v, ok) => ok
       ? `Front leg ${v}° par braced hai — achhi height mil rahi hai delivery ko, bounce aur pace dono improve honge.`
-      : `Front leg sirf ${v}° hai (ideal: 155°+). Landing ke time achhi tarah braced nahi ho rahi — agar nahi sudhara to bowling height aur pace kam hogi, batsman ko easy runs banane ka mauka milega.` },
+      : `Front leg sirf ${v}° hai (ideal: 135°+). Landing ke time achhi tarah braced nahi ho rahi — agar nahi sudhara to bowling height aur pace kam hogi, batsman ko easy runs banane ka mauka milega.` },
   },
   fielding: {
     headTiltDeg: { min: -12, max: 12, label: "Head position", tip: (v, ok) => ok
       ? `Head steady hai (${v}° tilt), ball ko achhe se watch kar rahe ho — clean pickup ke chances badh jaate hain.`
       : `Head ${v}° tilt hai (ideal: -12° se 12°). Zyada movement se ball track karna mushkil hota hai — agar nahi sudhara to fumble/misfield hone ka risk badhega aur extra runs dene padenge.` },
-    frontElbowDeg: { min: 60, max: 130, label: "Hands / pickup position", tip: (v, ok) => ok
+    frontElbowDeg: { min: 40, max: 150, label: "Hands / pickup position", tip: (v, ok) => ok
       ? `Elbow ${v}° par hai — soft hands ke liye accha angle, ball clean pickup hogi.`
-      : `Elbow ${v}° hai (ideal: 60°-130°). Hands hard reh jaate hain — agar nahi sudhara to ball haathon se chhoot sakti hai, jisse boundary ya overthrow ka risk badhega.` },
-    frontKneeDeg: { min: 110, max: 165, label: "Ready position / knee bend", tip: (v, ok) => ok
+      : `Elbow ${v}° hai (ideal: 40°-150°). Hands hard reh jaate hain — agar nahi sudhara to ball haathon se chhoot sakti hai, jisse boundary ya overthrow ka risk badhega.` },
+    frontKneeDeg: { min: 90, max: 175, label: "Ready position / knee bend", tip: (v, ok) => ok
       ? `Knee ${v}° par hai — low aur balanced ready position, reaction time better hoga.`
-      : `Knee sirf ${v}° hai (ideal: 110°-165°). Ready position zyada upright hai — agar nahi sudhara to ball tak pahunchne me late hoga, aur singles easily doubles ban jaayenge.` },
+      : `Knee sirf ${v}° hai (ideal: 90°-175°). Ready position zyada upright hai — agar nahi sudhara to ball tak pahunchne me late hoga, aur singles easily doubles ban jaayenge.` },
   },
 };
 
@@ -58,7 +58,7 @@ export const STANCE_RANGES = {
     headTiltDeg: { min: -10, max: 10, label: "Stance — head", tip: (v, ok) => ok
       ? `Stance me head balanced hai (${v}° tilt) — achhi shuruaat.`
       : `Stance me hi head ${v}° tilt hai — shot shuru hone se pehle hi balance thoda off hai, isse pura shot prabhavit hota hai.` },
-    frontKneeDeg: { min: 150, max: 180, label: "Stance — knee bend", tip: (v, ok) => ok
+    frontKneeDeg: { min: 115, max: 180, label: "Stance — knee bend", tip: (v, ok) => ok
       ? `Stance me knees ${v}° par relaxed-upright hain — ready position achhi hai.`
       : `Stance me knee sirf ${v}° hai — bahut zyada ya bahut kam bend, dono se reaction time slow hota hai.` },
   },
@@ -66,7 +66,7 @@ export const STANCE_RANGES = {
     headTiltDeg: { min: -10, max: 10, label: "Run-up start — head", tip: (v, ok) => ok
       ? `Run-up shuru me head steady hai (${v}° tilt).`
       : `Run-up shuru se hi head ${v}° tilt hai — rhythm shuru se hi disturb ho sakta hai.` },
-    frontKneeDeg: { min: 150, max: 180, label: "Run-up start — posture", tip: (v, ok) => ok
+    frontKneeDeg: { min: 130, max: 180, label: "Run-up start — posture", tip: (v, ok) => ok
       ? `Shuruaati posture (${v}°) tall aur relaxed hai.`
       : `Shuruaati posture me knee ${v}° hai — bahut jhuka/tight start rhythm bigad sakta hai.` },
   },
@@ -74,7 +74,7 @@ export const STANCE_RANGES = {
     headTiltDeg: { min: -12, max: 12, label: "Ready position — head", tip: (v, ok) => ok
       ? `Ready position me head steady hai (${v}°).`
       : `Ready position me hi head ${v}° tilt hai — ball ko pehle se hi poori tarah track nahi kar rahe.` },
-    frontKneeDeg: { min: 110, max: 165, label: "Ready position — knee", tip: (v, ok) => ok
+    frontKneeDeg: { min: 90, max: 175, label: "Ready position — knee", tip: (v, ok) => ok
       ? `Ready stance me knee ${v}° par low hai — reaction ke liye achha.`
       : `Ready stance me knee sirf ${v}° hai — bahut upright hai, first-step slow hoga.` },
   },
@@ -85,7 +85,7 @@ export const FOLLOW_THROUGH_RANGES = {
     headTiltDeg: { min: -10, max: 10, label: "Follow-through — head", tip: (v, ok) => ok
       ? `Follow-through tak head steady raha (${v}°) — balance poori shot me maintain hua.`
       : `Follow-through me head ${v}° tilt ho gaya — shot ke end tak balance nahi rakh paye, isse consistency kam hoti hai.` },
-    frontElbowDeg: { min: 120, max: 180, label: "Follow-through — bat swing", tip: (v, ok) => ok
+    frontElbowDeg: { min: 40, max: 180, label: "Follow-through — bat swing", tip: (v, ok) => ok
       ? `Bat ${v}° tak achhi tarah through gaya — full extension mila.`
       : `Bat sirf ${v}° tak gaya — swing beech me hi ruk gayi, isse power aur direction dono kam control me rehte hain.` },
   },
@@ -93,7 +93,7 @@ export const FOLLOW_THROUGH_RANGES = {
     headTiltDeg: { min: -12, max: 12, label: "Follow-through — head", tip: (v, ok) => ok
       ? `Follow-through me head balanced raha (${v}°).`
       : `Follow-through me head ${v}° tilt ho gaya — momentum control se bahar ja raha hai, agli delivery ki rhythm bigad sakti hai.` },
-    frontElbowDeg: { min: 90, max: 180, label: "Follow-through — arm completion", tip: (v, ok) => ok
+    frontElbowDeg: { min: 50, max: 180, label: "Follow-through — arm completion", tip: (v, ok) => ok
       ? `Bowling arm follow-through me ${v}° tak achhe se complete hua.`
       : `Arm sirf ${v}° tak gaya — action beech me hi cut ho raha hai, isse consistency aur pace dono par asar padta hai.` },
   },
@@ -101,7 +101,7 @@ export const FOLLOW_THROUGH_RANGES = {
     headTiltDeg: { min: -12, max: 12, label: "Throw follow-through — head", tip: (v, ok) => ok
       ? `Throw ke baad bhi head steady raha (${v}°) — target par focus bana raha.`
       : `Throw follow-through me head ${v}° tilt ho gaya — accuracy is se prabhavit ho sakti hai.` },
-    frontElbowDeg: { min: 100, max: 180, label: "Throw follow-through — arm", tip: (v, ok) => ok
+    frontElbowDeg: { min: 60, max: 180, label: "Throw follow-through — arm", tip: (v, ok) => ok
       ? `Throwing arm ${v}° tak achhe se complete hua — power poora transfer hua.`
       : `Arm sirf ${v}° tak gaya — throw beech me hi cut hui, isse distance/accuracy dono kam ho sakte hain.` },
   },
@@ -192,23 +192,24 @@ function severityFor(value, rule) {
   return Math.max(0.05, Math.min(1, dist / width));
 }
 
+const TOLERANCE_DEG = 8; // MediaPipe angle noise: anything this close to the range is treated as fine
+
 function scoreAngles(angles, rules, category, phase = "mid") {
   const correct = [];
   const incorrect = [];
   const issues = [];
-  let passCount = 0;
+  let points = 0;
   Object.entries(rules).forEach(([key, rule]) => {
     const value = angles[key];
-    const ok = value >= rule.min && value <= rule.max;
+    const dist = value < rule.min ? rule.min - value : value > rule.max ? value - rule.max : 0;
+    const ok = dist <= TOLERANCE_DEG;
     const line = `${rule.label}: ${rule.tip(value, ok)}`;
+    // Graded, not pass/fail: right range = 100, slightly outside still scores well, far outside lowers gently.
+    points += dist <= TOLERANCE_DEG ? 100 : Math.max(40, 100 - (dist - TOLERANCE_DEG) * 1.5);
     if (ok) {
       correct.push(line);
-      passCount += 1;
     } else {
       incorrect.push(line);
-      // baseKey (e.g. "frontElbowDeg") identifies the underlying joint problem
-      // across stance/mid-shot/follow-through and across sessions, so the
-      // Priority Engine + retest logic can track "the same issue" over time.
       issues.push({
         key: `${phase}.${key}`,
         baseKey: key,
@@ -220,7 +221,8 @@ function scoreAngles(angles, rules, category, phase = "mid") {
       });
     }
   });
-  const score = Math.round((passCount / Object.keys(rules).length) * 100);
+  const n = Math.max(1, Object.keys(rules).length);
+  const score = Math.round(points / n);
   return { correct, incorrect, score, issues };
 }
 
