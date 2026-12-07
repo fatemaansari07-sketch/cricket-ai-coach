@@ -4,6 +4,7 @@ import { supabase } from "../lib/supabaseClient";
 import { useAuth } from "../context/AuthContext";
 import { extractPoseSequenceFromVideo, captureFrameDataUrl, LM } from "../lib/poseEstimation";
 import { evaluatePoseSequence } from "../data/biomechanics";
+import PhasePicker from "../components/PhasePicker";
 import { DAILY_LIMITS, SHOT_TYPES, needsQuotaReset } from "../data/limits";
 import { issuesFromGeminiIncorrect } from "../lib/priorityEngine";
 import { runCoachingLoop } from "../lib/coachSession";
@@ -32,6 +33,7 @@ export default function AnalyzeScreen({ isPaid, onPlanReady, setTab }) {
   const [followThroughThumbNeutral, setFollowThroughThumbNeutral] = useState(null);
   const [result, setResult] = useState(null);
   const [step, setStep] = useState("");
+  const [picker, setPicker] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
   const [showResultAd, setShowResultAd] = useState(false);
@@ -157,12 +159,45 @@ export default function AnalyzeScreen({ isPaid, onPlanReady, setTab }) {
           if (!res.ok) throw new Error(out.error || "Gemini analysis fail ho gayi.");
           return out;
         };
-        let json;
+        let json = null;
+        try {
         if (["pro_99", "video_499", "special_coach"].includes(planTier) && aiFrames) {
           // ₹99: Gemini sirf 3 moments chunta hai (stance / impact / follow-through) — baaki kaam MediaPipe + hamare rules.
           // ₹499+: Gemini 3 chhote hisso (stance / impact / follow-through ke mini-clips) alag-alag dekhta hai — time-out se bachne ke liye.
           const timing = await postJson("/api/analyze-phases", { mode: "timing", frames: aiFrames, category, shotType, handedness });
           json = { ...timing, category, correct: [], incorrect: [], fixes: [], score: null };
+          // Pehli nazar (12 frames poore video se) sirf mota andaza deti hai. Dusri nazar: shot ke aas-paas ke
+          // ~12 frames (0.2s gap) se stance / impact / follow-through ka exact pal.
+          try {
+            const mid = typeof timing.contactSec === "number" ? timing.contactSec : null;
+            if (mid != null) {
+              const from = Math.max(0, mid - 1.3);
+              const times = Array.from({ length: 12 }, (_, i) => from + i * 0.22);
+              const dense = await sampleFramesAt(file, times, { width: 384, quality: 0.6 });
+              const fine = await postJson("/api/analyze-phases", { mode: "refine", ticket: timing.ticket, frames: dense, category, shotType, handedness });
+              if ([fine.stanceSec, fine.contactSec, fine.followThroughSec].every((x) => typeof x === "number") && fine.stanceSec < fine.contactSec && fine.contactSec < fine.followThroughSec) {
+                json.stanceSec = timing.stanceSec = fine.stanceSec;
+                json.contactSec = timing.contactSec = fine.contactSec;
+                json.followThroughSec = timing.followThroughSec = fine.followThroughSec;
+              }
+            }
+          } catch { /* mota andaza hi sahi */ }
+          // Teesri nazar: ab shot ka asli hissa pata hai — us par bahut dense (~0.07s) frames se exact pal.
+          try {
+            if ([timing.stanceSec, timing.contactSec, timing.followThroughSec].every((x) => typeof x === "number") && timing.stanceSec < timing.contactSec && timing.contactSec < timing.followThroughSec) {
+              const from = Math.max(0, timing.stanceSec - 0.15);
+              const to = timing.followThroughSec + 0.2;
+              const n = 14;
+              const times = Array.from({ length: n }, (_, i) => from + ((to - from) * i) / (n - 1));
+              const dense2 = await sampleFramesAt(file, times, { width: 384, quality: 0.6 });
+              const fine2 = await postJson("/api/analyze-phases", { mode: "refine", ticket: timing.ticket, frames: dense2, category, shotType, handedness });
+              if ([fine2.stanceSec, fine2.contactSec, fine2.followThroughSec].every((x) => typeof x === "number") && fine2.stanceSec < fine2.contactSec && fine2.contactSec < fine2.followThroughSec) {
+                json.stanceSec = timing.stanceSec = fine2.stanceSec;
+                json.contactSec = timing.contactSec = fine2.contactSec;
+                json.followThroughSec = timing.followThroughSec = fine2.followThroughSec;
+              }
+            }
+          } catch { /* pichla andaza rakho */ }
           const defs = [["stance", timing.stanceSec], ["impact", timing.contactSec], ["followThrough", timing.followThroughSec]];
           if (planTier !== "pro_99" && defs.every(([, t]) => typeof t === "number") && timing.stanceSec < timing.contactSec && timing.contactSec < timing.followThroughSec) {
             setStep("Stance, impact aur follow-through alag-alag check ho rahe hain...");
@@ -183,8 +218,14 @@ export default function AnalyzeScreen({ isPaid, onPlanReady, setTab }) {
         } else {
           json = await postJson("/api/analyze-video-gemini", aiFrames ? { frames: aiFrames, category, shotType, handedness } : { storagePath: path, category, shotType, handedness });
         }
+        } catch (aiErr) {
+          // AI fail hone par bhi rukna nahi: credit wapas ho chuka hai, ab tum khud exact frame chunoge.
+          if (!["pro_99", "video_499", "special_coach"].includes(planTier)) throw aiErr;
+          json = null;
+          setStep("AI abhi busy hai — tum khud exact frame chuno...");
+        }
         geminiJson = json;
-        const hs = [json.stanceSec, json.contactSec, json.followThroughSec];
+        const hs = json ? [json.stanceSec, json.contactSec, json.followThroughSec] : [];
         if (hs.every((x) => typeof x === "number") && hs[0] < hs[1] && hs[1] < hs[2]) {
           geminiHints = { stanceSec: hs[0], contactSec: hs[1], followThroughSec: hs[2] };
         }
@@ -210,6 +251,14 @@ export default function AnalyzeScreen({ isPaid, onPlanReady, setTab }) {
         analysisRow = inserted;
       };
 
+      // User khud exact stance / impact / follow-through frame confirm karta hai (AI ka andaza starting point hai).
+      if (!analysisRow) {
+        const picked = await new Promise((resolve) => setPicker({ initial: geminiHints, resolve }));
+        setPicker(null);
+        if (picked) geminiHints = picked;
+        if (geminiJson && picked) { geminiJson.stanceSec = picked.stanceSec; geminiJson.contactSec = picked.contactSec; geminiJson.followThroughSec = picked.followThroughSec; }
+      }
+
       if (geminiJson && !geminiHints) await saveGeminiOnly();
 
       if (!analysisRow) {
@@ -229,7 +278,7 @@ export default function AnalyzeScreen({ isPaid, onPlanReady, setTab }) {
         }
         setBallTrack(trackedBall);
         setStep("Cricket coaching rules laga raha hai...");
-        r = evaluatePoseSequence(frames, category, handedness);
+        r = evaluatePoseSequence(frames, category, handedness, geminiHints);
         r.analysisFrames = frames;
         r.ballTrack = trackedBall;
         r.pitchTrack = trackedBall?.trajectory?.points || [];
@@ -326,6 +375,8 @@ export default function AnalyzeScreen({ isPaid, onPlanReady, setTab }) {
   };
 
   return (
+    <>
+    {picker && file && <PhasePicker file={file} initial={picker.initial} onConfirm={(h) => picker.resolve(h)} onSkip={() => picker.resolve(null)} />}
     <div className="space-y-3">
       <div className="flex items-center justify-between gap-2">
         <h2 className="text-2xl font-extrabold tracking-tight" style={{ color: C.text, fontFamily: "'Plus Jakarta Sans', sans-serif" }}>Analyze</h2>
@@ -430,6 +481,7 @@ export default function AnalyzeScreen({ isPaid, onPlanReady, setTab }) {
             {loading ? <Sparkles size={16} className="animate-pulse" /> : <Play size={16} />}
             {loading ? (step || "Analyze ho raha hai...") : "Analyze Karo"}
           </SolidButton>
+          <div className="text-center" style={{ fontSize: 10, color: C.muted }}>build: frame-picker v2</div>
         </>
       )}
 
@@ -473,5 +525,6 @@ export default function AnalyzeScreen({ isPaid, onPlanReady, setTab }) {
         />
       )}
     </div>
+    </>
   );
 }
