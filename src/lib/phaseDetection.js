@@ -23,7 +23,7 @@ function frameDistance(a, b) {
  * It deliberately returns confidence so the UI can avoid pretending an exact
  * phase was found when the clip does not contain enough evidence.
  */
-export function detectMovementPhases(frames, category = "batting") {
+function detectBase(frames, category = "batting") {
   if (!frames || frames.length < 6) return { stanceIndex: 0, impactIndex: Math.floor((frames?.length || 1) / 2), followThroughIndex: (frames?.length || 1) - 1, confidence: "low" };
   const motion = frames.map((f, i) => i === 0 ? 0 : frameDistance(frames[i - 1].landmarks, f.landmarks));
   const smoothed = motion.map((_, i) => {
@@ -85,4 +85,27 @@ export function detectMovementPhases(frames, category = "batting") {
     stanceSec: frames[stanceIndex]?.t ?? 0, triggerSec: frames[triggerIndex]?.t ?? 0,
     backswingSec: frames[backswingIndex]?.t ?? 0, impactSec: frames[impactIndex]?.t ?? 0,
     followThroughSec: frames[followThroughIndex]?.t ?? 0, confidence, motion: smoothed };
+}
+
+/**
+ * Finds stance / impact / follow-through. If `override` ({stanceSec, contactSec, followThroughSec},
+ * e.g. from Gemini) is given and sane, THOSE moments are used (nearest sampled frame) instead of
+ * our movement guess.
+ */
+export function detectMovementPhases(frames, category = "batting", override = null) {
+  const base = detectBase(frames, category);
+  if (!override || !frames || frames.length < 4) return base;
+  const secs = [override.stanceSec, override.contactSec, override.followThroughSec];
+  if (!secs.every((x) => Number.isFinite(x))) return base;
+  const nearest = (sec) => { let b = 0, d = Infinity; frames.forEach((f, i) => { const k = Math.abs(f.t - sec); if (k < d) { d = k; b = i; } }); return b; };
+  let stanceIndex = nearest(secs[0]), impactIndex = nearest(secs[1]), followThroughIndex = nearest(secs[2]);
+  // Keep the chosen order even if two moments snap to the same frame (never silently fall back to auto-detection).
+  if (impactIndex <= stanceIndex) impactIndex = stanceIndex + 1;
+  if (followThroughIndex <= impactIndex) followThroughIndex = impactIndex + 1;
+  if (followThroughIndex > frames.length - 1) return base;
+  const triggerIndex = Math.max(stanceIndex + 1, Math.min(impactIndex - 1, stanceIndex + Math.max(1, Math.round((impactIndex - stanceIndex) * 0.25))));
+  const backswingIndex = Math.max(triggerIndex, Math.min(impactIndex - 1, triggerIndex + Math.max(1, Math.round((impactIndex - triggerIndex) * 0.55))));
+  return { ...base, stanceIndex, triggerIndex, backswingIndex, impactIndex, followThroughIndex,
+    stanceSec: frames[stanceIndex].t, triggerSec: frames[triggerIndex].t, backswingSec: frames[backswingIndex].t,
+    impactSec: frames[impactIndex].t, followThroughSec: frames[followThroughIndex].t, confidence: "high", fromHints: true };
 }
