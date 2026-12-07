@@ -341,7 +341,7 @@ export async function extractPoseFromVideo(videoFile, atSeconds = null) {
  *
  * Returns an array of { t, landmarks } entries, oldest first.
  */
-export async function extractPoseSequenceFromVideo(videoFile, numFrames = 20, hintTimestamps = null, category = "batting") {
+async function extractPoseSequenceInner(videoFile, numFrames = 20, hintTimestamps = null, category = "batting") {
   const landmarker = await getLandmarker();
 
   const video = document.createElement("video");
@@ -521,3 +521,65 @@ export const LM = {
   LEFT_ANKLE: 27,
   RIGHT_ANKLE: 28,
 };
+
+
+/**
+ * Wrapper: same as before, but the user-/AI-chosen moments (stance / impact / follow-through) are measured
+ * at their EXACT seconds (seek + pose on that precise frame), instead of "nearest played-back frame"
+ * (which can be far away when playback skips frames or the moment is outside the 8%-95% window).
+ */
+export async function extractPoseSequenceFromVideo(videoFile, numFrames = 20, hintTimestamps = null, category = "batting") {
+  const frames = await extractPoseSequenceInner(videoFile, numFrames, hintTimestamps, category);
+  if (!hintTimestamps) return frames;
+  const times = [hintTimestamps.stanceSec, hintTimestamps.contactSec, hintTimestamps.followThroughSec];
+  if (!times.every((x) => typeof x === "number")) return frames;
+  let video = null;
+  try {
+    const landmarker = await getLandmarker();
+    video = document.createElement("video");
+    video.muted = true; video.playsInline = true; video.preload = "auto";
+    video.style.cssText = "position:fixed;opacity:0;pointer-events:none;width:1px;height:1px";
+    document.body.appendChild(video);
+    await new Promise((resolve, reject) => {
+      const to = setTimeout(() => reject(new Error("load")), 15000);
+      video.onloadedmetadata = () => { clearTimeout(to); resolve(); };
+      video.onerror = () => { clearTimeout(to); reject(new Error("load")); };
+      video.src = URL.createObjectURL(videoFile);
+    });
+    const canvas = document.createElement("canvas");
+    canvas.width = video.videoWidth; canvas.height = video.videoHeight;
+    const ctx = canvas.getContext("2d");
+    const mid = (lm) => ({ x: (lm[LM.LEFT_HIP].x + lm[LM.RIGHT_HIP].x) / 2, y: (lm[LM.LEFT_HIP].y + lm[LM.RIGHT_HIP].y) / 2 });
+    const exact = [];
+    for (const t of times) {
+      try {
+        await new Promise((resolve) => {
+          const to = setTimeout(resolve, 6000);
+          video.onseeked = () => { clearTimeout(to); resolve(); };
+          video.currentTime = Math.max(0, Math.min((video.duration || t) - 0.001, t));
+        });
+        await new Promise((r) => setTimeout(r, 60));
+        ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+        const res = landmarker.detect(canvas);
+        const list = res.landmarks || [];
+        if (!list.length) continue;
+        // choose the person closest to our tracked player (nearest existing frame)
+        let ref = frames[0], bd = Infinity;
+        for (const f of frames) { const d = Math.abs(f.t - t); if (d < bd) { bd = d; ref = f; } }
+        let pick = list[0];
+        if (ref && list.length > 1) {
+          const rc = mid(ref.landmarks); let best = Infinity;
+          for (const lm of list) { const c = mid(lm); const d = Math.hypot(c.x - rc.x, c.y - rc.y); if (d < best) { best = d; pick = lm; } }
+        }
+        exact.push({ t, landmarks: pick, ball: null });
+      } catch { /* keep nearest frame */ }
+    }
+    if (!exact.length) return frames;
+    const keep = frames.filter((f) => !exact.some((e) => Math.abs(e.t - f.t) < 0.0005));
+    return [...keep, ...exact].sort((a, b) => a.t - b.t);
+  } catch {
+    return frames;
+  } finally {
+    if (video) { try { URL.revokeObjectURL(video.src); } catch { /* noop */ } video.remove(); }
+  }
+}
