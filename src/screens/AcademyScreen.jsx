@@ -159,7 +159,8 @@ export default function AnalyzeScreen({ isPaid, onPlanReady, setTab }) {
           if (!res.ok) throw new Error(out.error || "Gemini analysis fail ho gayi.");
           return out;
         };
-        let json;
+        let json = null;
+        try {
         if (["pro_99", "video_499", "special_coach"].includes(planTier) && aiFrames) {
           // ₹99: Gemini sirf 3 moments chunta hai (stance / impact / follow-through) — baaki kaam MediaPipe + hamare rules.
           // ₹499+: Gemini 3 chhote hisso (stance / impact / follow-through ke mini-clips) alag-alag dekhta hai — time-out se bachne ke liye.
@@ -217,8 +218,14 @@ export default function AnalyzeScreen({ isPaid, onPlanReady, setTab }) {
         } else {
           json = await postJson("/api/analyze-video-gemini", aiFrames ? { frames: aiFrames, category, shotType, handedness } : { storagePath: path, category, shotType, handedness });
         }
+        } catch (aiErr) {
+          // AI fail hone par bhi rukna nahi: credit wapas ho chuka hai, ab tum khud exact frame chunoge.
+          if (!["pro_99", "video_499", "special_coach"].includes(planTier)) throw aiErr;
+          json = null;
+          setStep("AI abhi busy hai — tum khud exact frame chuno...");
+        }
         geminiJson = json;
-        const hs = [json.stanceSec, json.contactSec, json.followThroughSec];
+        const hs = json ? [json.stanceSec, json.contactSec, json.followThroughSec] : [];
         if (hs.every((x) => typeof x === "number") && hs[0] < hs[1] && hs[1] < hs[2]) {
           geminiHints = { stanceSec: hs[0], contactSec: hs[1], followThroughSec: hs[2] };
         }
