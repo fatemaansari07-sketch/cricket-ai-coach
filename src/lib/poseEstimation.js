@@ -552,27 +552,33 @@ export async function extractPoseSequenceFromVideo(videoFile, numFrames = 20, hi
     const mid = (lm) => ({ x: (lm[LM.LEFT_HIP].x + lm[LM.RIGHT_HIP].x) / 2, y: (lm[LM.LEFT_HIP].y + lm[LM.RIGHT_HIP].y) / 2 });
     const exact = [];
     for (const t of times) {
-      try {
-        await new Promise((resolve) => {
-          const to = setTimeout(resolve, 6000);
-          video.onseeked = () => { clearTimeout(to); resolve(); };
-          video.currentTime = Math.max(0, Math.min((video.duration || t) - 0.001, t));
-        });
-        await new Promise((r) => setTimeout(r, 60));
-        ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-        const res = landmarker.detect(canvas);
-        const list = res.landmarks || [];
-        if (!list.length) continue;
-        // choose the person closest to our tracked player (nearest existing frame)
-        let ref = frames[0], bd = Infinity;
-        for (const f of frames) { const d = Math.abs(f.t - t); if (d < bd) { bd = d; ref = f; } }
-        let pick = list[0];
-        if (ref && list.length > 1) {
-          const rc = mid(ref.landmarks); let best = Infinity;
-          for (const lm of list) { const c = mid(lm); const d = Math.hypot(c.x - rc.x, c.y - rc.y); if (d < best) { best = d; pick = lm; } }
-        }
-        exact.push({ t, landmarks: pick, ball: null });
-      } catch { /* keep nearest frame */ }
+      let got = false;
+      for (const off of [0, 0.04, -0.04, 0.08, -0.08, 0.12, -0.12]) {
+        if (got) break;
+        try {
+          const tt = Math.max(0, Math.min((video.duration || t) - 0.001, t + off));
+          await new Promise((resolve) => {
+            const to = setTimeout(resolve, 6000);
+            video.onseeked = () => { clearTimeout(to); resolve(); };
+            video.currentTime = tt;
+          });
+          await new Promise((r) => setTimeout(r, 60));
+          ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+          const res = landmarker.detect(canvas);
+          const list = res.landmarks || [];
+          if (!list.length) continue;
+          // choose the person closest to our tracked player (nearest existing frame)
+          let ref = frames[0], bd = Infinity;
+          for (const f of frames) { const d = Math.abs(f.t - t); if (d < bd) { bd = d; ref = f; } }
+          let pick = list[0];
+          if (ref && list.length > 1) {
+            const rc = mid(ref.landmarks); let best = Infinity;
+            for (const lm of list) { const c = mid(lm); const d = Math.hypot(c.x - rc.x, c.y - rc.y); if (d < best) { best = d; pick = lm; } }
+          }
+          exact.push({ t, landmarks: pick, ball: null });
+          got = true;
+        } catch { /* try next offset */ }
+      }
     }
     if (!exact.length) return frames;
     const keep = frames.filter((f) => !exact.some((e) => Math.abs(e.t - f.t) < 0.0005));
