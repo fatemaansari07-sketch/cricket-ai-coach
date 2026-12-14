@@ -14,56 +14,112 @@ const BALL = [
   { key: "end", label: "3 Aage", hint: "Aakhri frame jahan ball dikhe, wahan tap karo" },
 ];
 
-export default function PhasePicker({ file, initial, allowBall = true, onConfirm, onSkip }) {
+const EMPTY_BALL = {
+  release: null,
+  bounce: null,
+  end: null,
+};
+
+export default function PhasePicker({
+  file,
+  initial,
+  allowBall = true,
+  onConfirm,
+  onSkip,
+}) {
   const videoRef = useRef(null);
+
   const [url, setUrl] = useState(null);
   const [dur, setDur] = useState(0);
   const [active, setActive] = useState("stance");
-  const [times, setTimes] = useState({ stance: null, impact: null, followThrough: null });
-  const [ball, setBall] = useState({ release: null, bounce: null, end: null });
+
+  const [times, setTimes] = useState({
+    stance: null,
+    impact: null,
+    followThrough: null,
+  });
+
+  const [ball, setBall] = useState(EMPTY_BALL);
   const [now, setNow] = useState(0);
   const [, force] = useState(0);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
+    if (!file) return;
+
     const u = URL.createObjectURL(file);
     setUrl(u);
+
     return () => URL.revokeObjectURL(u);
   }, [file]);
 
-  const onMeta = () => {
-    const d = videoRef.current?.duration || 0;
-    setDur(d);
-    const i = initial || {};
-    const ok = [i.stanceSec, i.contactSec, i.followThroughSec].every((x) => typeof x === "number");
-    const t = ok
-      ? { stance: i.stanceSec, impact: i.contactSec, followThrough: i.followThroughSec }
-      : { stance: d * 0.2, impact: d * 0.5, followThrough: d * 0.75 };
-    setTimes(t);
-    seek(t.stance);
-  };
-
   const seek = (t) => {
     const v = videoRef.current;
-    if (!v) return;
+    if (!v || !Number.isFinite(t)) return;
+
     v.pause();
-    const c = Math.max(0, Math.min((v.duration || 0) - 0.001, t));
+
+    const c = Math.max(
+      0,
+      Math.min((v.duration || 0) - 0.001, t)
+    );
+
     v.currentTime = c;
     setNow(c);
   };
 
+  const onMeta = () => {
+    const d = videoRef.current?.duration || 0;
+    setDur(d);
+
+    const i = initial || {};
+
+    const ok = [
+      i.stanceSec,
+      i.contactSec,
+      i.followThroughSec,
+    ].every((x) => typeof x === "number");
+
+    const t = ok
+      ? {
+          stance: i.stanceSec,
+          impact: i.contactSec,
+          followThrough: i.followThroughSec,
+        }
+      : {
+          stance: d * 0.2,
+          impact: d * 0.5,
+          followThrough: d * 0.75,
+        };
+
+    setTimes(t);
+    seek(t.stance);
+  };
+
   const isBall = BALL.some((b) => b.key === active);
-  const cur = isBall ? (ball[active]?.t ?? now) : (times[active] ?? now);
+
+  const cur = isBall
+    ? (ball[active]?.t ?? now)
+    : (times[active] ?? now);
 
   const setActiveTime = (t) => {
     const c = Math.max(0, Math.min(dur, t));
-    if (!isBall) setTimes((p) => ({ ...p, [active]: c }));
+
+    if (!isBall) {
+      setTimes((p) => ({
+        ...p,
+        [active]: c,
+      }));
+    }
+
     seek(c);
   };
 
   const pick = (k) => {
     setActive(k);
+
     const b = BALL.find((x) => x.key === k);
+
     if (b) {
       if (ball[k]) seek(ball[k].t);
     } else if (times[k] != null) {
@@ -71,26 +127,34 @@ export default function PhasePicker({ file, initial, allowBall = true, onConfirm
     }
   };
 
-  // Tap parent video area, not the native video element.
+  // Mobile aur desktop dono ke click/tap se ball point select karo.
   const onTap = (e) => {
-    if (!isBall) return;
+    if (!isBall || !allowBall) return;
 
     const v = videoRef.current;
+
     if (!v || !v.videoWidth || !v.videoHeight) return;
 
+    e.preventDefault();
+
     const r = v.getBoundingClientRect();
-    const scale = Math.min(r.width / v.videoWidth, r.height / v.videoHeight);
+
+    const scale = Math.min(
+      r.width / v.videoWidth,
+      r.height / v.videoHeight
+    );
+
     const dw = v.videoWidth * scale;
     const dh = v.videoHeight * scale;
+
     const ox = r.left + (r.width - dw) / 2;
     const oy = r.top + (r.height - dh) / 2;
 
     const x = (e.clientX - ox) / dw;
     const y = (e.clientY - oy) / dh;
 
+    // Video ke actual area ke bahar tap ignore karo.
     if (x < 0 || x > 1 || y < 0 || y > 1) return;
-
-    e.preventDefault?.();
 
     const point = {
       x: Math.max(0, Math.min(1, x)),
@@ -98,50 +162,86 @@ export default function PhasePicker({ file, initial, allowBall = true, onConfirm
       t: v.currentTime,
     };
 
-    setBall((p) => ({ ...p, [active]: point }));
+    setBall((previous) => ({
+      ...previous,
+      [active]: point,
+    }));
   };
 
   const dotPos = (p) => {
     const v = videoRef.current;
+
     if (!v || !v.videoWidth) return null;
 
     const r = v.getBoundingClientRect();
-    const host = v.parentElement.getBoundingClientRect();
-    const scale = Math.min(r.width / v.videoWidth, r.height / v.videoHeight);
+    const host = v.parentElement?.getBoundingClientRect();
+
+    if (!host) return null;
+
+    const scale = Math.min(
+      r.width / v.videoWidth,
+      r.height / v.videoHeight
+    );
+
     const dw = v.videoWidth * scale;
     const dh = v.videoHeight * scale;
 
     return {
-      left: r.left - host.left + (r.width - dw) / 2 + p.x * dw,
-      top: r.top - host.top + (r.height - dh) / 2 + p.y * dh,
+      left:
+        r.left - host.left +
+        (r.width - dw) / 2 +
+        p.x * dw,
+
+      top:
+        r.top - host.top +
+        (r.height - dh) / 2 +
+        p.y * dh,
     };
   };
 
   const snap = async (t) => {
     const v = videoRef.current;
+
     if (!v) return null;
 
     await new Promise((resolve) => {
       const to = setTimeout(resolve, 5000);
+
       v.onseeked = () => {
         clearTimeout(to);
         resolve();
       };
-      v.currentTime = Math.max(0, Math.min((v.duration || t) - 0.001, t));
+
+      v.currentTime = Math.max(
+        0,
+        Math.min((v.duration || t) - 0.001, t)
+      );
     });
 
     await new Promise((r) => setTimeout(r, 80));
 
     const c = document.createElement("canvas");
+
     c.width = v.videoWidth;
     c.height = v.videoHeight;
-    c.getContext("2d").drawImage(v, 0, 0, c.width, c.height);
 
-    return { dataUrl: c.toDataURL("image/jpeg", 0.85), aspect: c.width / c.height };
+    const ctx = c.getContext("2d");
+
+    if (!ctx || !c.width || !c.height) return null;
+
+    ctx.drawImage(v, 0, 0, c.width, c.height);
+
+    return {
+      dataUrl: c.toDataURL("image/jpeg", 0.85),
+      aspect: c.width / c.height,
+    };
   };
 
   const confirm = async () => {
+    if (busy) return;
+
     setBusy(true);
+
     let shots = null;
 
     try {
@@ -163,55 +263,88 @@ export default function PhasePicker({ file, initial, allowBall = true, onConfirm
     });
   };
 
-  const valid = times.stance != null && times.impact != null &&
+  const valid =
+    times.stance != null &&
+    times.impact != null &&
     times.followThrough != null &&
     times.stance < times.impact &&
     times.impact < times.followThrough;
 
-  const ballSet = !!(ball.release && ball.bounce && ball.end);
-  const ballOk = !ballSet ||
-    (ball.release.t < ball.bounce.t && ball.bounce.t < ball.end.t);
+  const ballSet = !!(
+    ball.release &&
+    ball.bounce &&
+    ball.end
+  );
 
-  const anyBall = !!(ball.release || ball.bounce || ball.end);
-  const canGo = valid && ballOk && (!anyBall || ballSet);
+  const ballOk =
+    !ballSet ||
+    (
+      ball.release.t < ball.bounce.t &&
+      ball.bounce.t < ball.end.t
+    );
 
-  const hint = (PHASES.concat(BALL).find((p) => p.key === active) || {}).hint;
+  const selectedCount = [
+    ball.release,
+    ball.bounce,
+    ball.end,
+  ].filter(Boolean).length;
+
+  const anyBall = selectedCount > 0;
+
+  const canGo =
+    valid &&
+    ballOk &&
+    (!anyBall || ballSet);
+
+  const hint = (
+    PHASES.concat(BALL).find((p) => p.key === active) || {}
+  ).hint;
 
   const tabBtn = (p, val, isB) => (
     <button
       key={p.key}
+      type="button"
       onClick={() => pick(p.key)}
       style={{
         flex: 1,
         padding: "9px 2px",
         borderRadius: 10,
-        border: active === p.key
-          ? "2px solid " + (isB ? "#ef4444" : "#22c55e")
-          : "1px solid #334",
-        background: active === p.key
-          ? (isB ? "#3a1313" : "#12301f")
-          : "#111723",
+        border:
+          active === p.key
+            ? "2px solid " + (isB ? "#ef4444" : "#22c55e")
+            : "1px solid #334",
+
+        background:
+          active === p.key
+            ? (isB ? "#3a1313" : "#12301f")
+            : "#111723",
+
         color: "#fff",
         fontSize: 12,
         fontWeight: 700,
+        cursor: "pointer",
       }}
     >
       {p.label}
       <br />
-      <span style={{ fontWeight: 400, fontSize: 11, opacity: 0.8 }}>{val}</span>
+      <span style={{ fontWeight: 400, fontSize: 11, opacity: 0.8 }}>
+        {val}
+      </span>
     </button>
   );
 
   return createPortal(
-    <div style={{
-      position: "fixed",
-      inset: 0,
-      zIndex: 2147483000,
-      background: "#05070B",
-      color: "#fff",
-      overflowY: "auto",
-      padding: 16,
-    }}>
+    <div
+      style={{
+        position: "fixed",
+        inset: 0,
+        zIndex: 2147483000,
+        background: "#05070B",
+        color: "#fff",
+        overflowY: "auto",
+        padding: 16,
+      }}
+    >
       <div style={{ maxWidth: 520, margin: "0 auto" }}>
         <div style={{ fontWeight: 800, fontSize: 18, marginBottom: 4 }}>
           Exact frame chuno
@@ -223,8 +356,14 @@ export default function PhasePicker({ file, initial, allowBall = true, onConfirm
         </div>
 
         <div
-          style={{ position: "relative", touchAction: "pan-y" }}
-          onPointerUp={onTap}
+          onClick={onTap}
+          style={{
+            position: "relative",
+            touchAction: "manipulation",
+            userSelect: "none",
+            WebkitUserSelect: "none",
+            cursor: isBall ? "crosshair" : "default",
+          }}
         >
           <video
             ref={videoRef}
@@ -236,7 +375,10 @@ export default function PhasePicker({ file, initial, allowBall = true, onConfirm
             onSeeked={() => force((n) => n + 1)}
             onTimeUpdate={() => {
               const v = videoRef.current;
-              if (v && !v.paused) setNow(v.currentTime);
+
+              if (v && !v.paused) {
+                setNow(v.currentTime);
+              }
             }}
             style={{
               width: "100%",
@@ -253,12 +395,16 @@ export default function PhasePicker({ file, initial, allowBall = true, onConfirm
             const a = ball.release && dotPos(ball.release);
             const b = ball.bounce && dotPos(ball.bounce);
             const c = ball.end && dotPos(ball.end);
+
             const points = [a, b, c].filter(Boolean);
 
             if (!points.length) return null;
 
-            const width = videoRef.current?.parentElement?.clientWidth || 520;
-            const height = videoRef.current?.parentElement?.clientHeight || 300;
+            const width =
+              videoRef.current?.parentElement?.clientWidth || 520;
+
+            const height =
+              videoRef.current?.parentElement?.clientHeight || 300;
 
             return (
               <svg
@@ -276,7 +422,9 @@ export default function PhasePicker({ file, initial, allowBall = true, onConfirm
               >
                 {points.length >= 2 && (
                   <polyline
-                    points={points.map((p) => `${p.left},${p.top}`).join(" ")}
+                    points={points
+                      .map((p) => `${p.left},${p.top}`)
+                      .join(" ")}
                     fill="none"
                     stroke="#ef4444"
                     strokeWidth="4"
@@ -287,8 +435,22 @@ export default function PhasePicker({ file, initial, allowBall = true, onConfirm
 
                 {points.map((p, i) => (
                   <g key={i}>
-                    <circle cx={p.left} cy={p.top} r="10" fill="#ef4444" />
-                    <circle cx={p.left} cy={p.top} r="10" fill="none" stroke="#fff" strokeWidth="2" />
+                    <circle
+                      cx={p.left}
+                      cy={p.top}
+                      r="10"
+                      fill="#ef4444"
+                    />
+
+                    <circle
+                      cx={p.left}
+                      cy={p.top}
+                      r="10"
+                      fill="none"
+                      stroke="#fff"
+                      strokeWidth="2"
+                    />
+
                     <text
                       x={p.left}
                       y={p.top + 4}
@@ -308,7 +470,13 @@ export default function PhasePicker({ file, initial, allowBall = true, onConfirm
 
         <div style={{ display: "flex", gap: 6, margin: "12px 0 6px" }}>
           {PHASES.map((p) =>
-            tabBtn(p, times[p.key] != null ? times[p.key].toFixed(2) + "s" : "-", false)
+            tabBtn(
+              p,
+              times[p.key] != null
+                ? times[p.key].toFixed(2) + "s"
+                : "-",
+              false
+            )
           )}
         </div>
 
@@ -320,12 +488,25 @@ export default function PhasePicker({ file, initial, allowBall = true, onConfirm
 
             <div style={{ display: "flex", gap: 6, marginBottom: 6 }}>
               {BALL.map((b) =>
-                tabBtn(b, ball[b.key] ? "✓ " + ball[b.key].t.toFixed(2) + "s" : "tap", true)
+                tabBtn(
+                  b,
+                  ball[b.key]
+                    ? "✓ " + ball[b.key].t.toFixed(2) + "s"
+                    : "tap",
+                  true
+                )
               )}
             </div>
 
-            <div style={{ fontSize: 11, color: "#f87171", marginTop: 5 }}>
-              Selected points: {[ball.release, ball.bounce, ball.end].filter(Boolean).length}/3
+            <div
+              style={{
+                fontSize: 12,
+                color: selectedCount === 3 ? "#4ade80" : "#f87171",
+                marginTop: 5,
+                fontWeight: 700,
+              }}
+            >
+              Selected points: {selectedCount}/3
             </div>
           </>
         )}
@@ -348,6 +529,7 @@ export default function PhasePicker({ file, initial, allowBall = true, onConfirm
           {[[-0.1, "◀◀"], [-0.033, "◀"], [0.033, "▶"], [0.1, "▶▶"]].map(([d, l]) => (
             <button
               key={l}
+              type="button"
               onClick={() => setActiveTime(cur + d)}
               style={{
                 flex: 1,
@@ -384,7 +566,8 @@ export default function PhasePicker({ file, initial, allowBall = true, onConfirm
 
         {anyBall && (
           <button
-            onClick={() => setBall({ release: null, bounce: null, end: null })}
+            type="button"
+            onClick={() => setBall({ ...EMPTY_BALL })}
             style={{
               marginTop: 8,
               background: "transparent",
@@ -398,6 +581,7 @@ export default function PhasePicker({ file, initial, allowBall = true, onConfirm
         )}
 
         <button
+          type="button"
           disabled={!canGo || busy}
           onClick={confirm}
           style={{
@@ -410,12 +594,14 @@ export default function PhasePicker({ file, initial, allowBall = true, onConfirm
             fontWeight: 800,
             fontSize: 15,
             border: 0,
+            cursor: canGo && !busy ? "pointer" : "not-allowed",
           }}
         >
           {busy ? "Photos le raha hai..." : "Confirm — is frame se analyze karo"}
         </button>
 
         <button
+          type="button"
           onClick={onSkip}
           style={{
             width: "100%",
