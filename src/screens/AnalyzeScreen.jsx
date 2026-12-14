@@ -5,6 +5,7 @@ import { useAuth } from "../context/AuthContext";
 import { extractPoseSequenceFromVideo, captureFrameDataUrl, LM } from "../lib/poseEstimation";
 import { evaluatePoseSequence } from "../data/biomechanics";
 import PhasePicker from "../components/PhasePicker";
+import { buildManualBall } from "../lib/manualBall";
 import { DAILY_LIMITS, SHOT_TYPES, needsQuotaReset } from "../data/limits";
 import { issuesFromGeminiIncorrect } from "../lib/priorityEngine";
 import { runCoachingLoop } from "../lib/coachSession";
@@ -252,10 +253,14 @@ export default function AnalyzeScreen({ isPaid, onPlanReady, setTab }) {
       };
 
       // User khud exact stance / impact / follow-through frame confirm karta hai (AI ka andaza starting point hai).
-      if (!analysisRow) {
+      let manualBall = null;
+      if (!analysisRow && isProUser) {
         const picked = await new Promise((resolve) => setPicker({ initial: geminiHints, resolve }));
         setPicker(null);
-        if (picked) geminiHints = picked;
+        if (picked) {
+          geminiHints = { stanceSec: picked.stanceSec, contactSec: picked.contactSec, followThroughSec: picked.followThroughSec };
+          if (picked.ball) manualBall = buildManualBall(picked.ball.release, picked.ball.bounce, picked.ball.end);
+        }
         if (geminiJson && picked) { geminiJson.stanceSec = picked.stanceSec; geminiJson.contactSec = picked.contactSec; geminiJson.followThroughSec = picked.followThroughSec; }
       }
 
@@ -273,7 +278,9 @@ export default function AnalyzeScreen({ isPaid, onPlanReady, setTab }) {
 
         setStep("Ball, pitch lane aur movement track kar raha hai...");
         let trackedBall = { points: [], trajectory: { bounceIndex: -1, bouncePoint: null, points: [], curvePoints: [] }, speed: null, confidence: "low" };
-        if (["video_499", "special_coach"].includes(planTier)) {
+        if (manualBall) {
+          trackedBall = manualBall; // user ne khud 3 point tap kiye — sabse bharosemand
+        } else if (["video_499", "special_coach"].includes(planTier)) {
           try { trackedBall = await detectBallInVideo(file, { onProgress: (p) => setStep(`Ball frame-by-frame track ho rahi hai... ${p}%`) }); } catch { /* no track — shown honestly */ }
         }
         setBallTrack(trackedBall);
