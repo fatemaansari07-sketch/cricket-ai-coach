@@ -1,3 +1,4 @@
+
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
@@ -6,13 +7,13 @@ const PHASES = [
   { key: "impact", label: "Impact", hint: "Bat ball se mil raha hai" },
   { key: "followThrough", label: "Follow-through", hint: "Shot poora, bat upar finish" },
 ];
+
 const BALL = [
-  { key: "release", label: "1 Release", hint: "Jis frame mein ball pehli baar dikhe — slider se frame rokho, phir video par ball par TAP karo" },
-  { key: "bounce", label: "2 Bounce", hint: "Jahan ball zameen par girti hai (tappa) — wahan TAP karo" },
-  { key: "end", label: "3 Aage", hint: "Aakhri frame jahan ball dikhe (batsman/stumps ke paas) — wahan TAP karo" },
+  { key: "release", label: "1 Release", hint: "Jis frame mein ball pehli baar dikhe, us jagah tap karo" },
+  { key: "bounce", label: "2 Bounce", hint: "Jahan ball zameen par girti hai, wahan tap karo" },
+  { key: "end", label: "3 Aage", hint: "Aakhri frame jahan ball dikhe, wahan tap karo" },
 ];
 
-/** Full-screen helper: user fixes the exact stance / impact / follow-through frame (and optionally the ball path with 3 taps). */
 export default function PhasePicker({ file, initial, allowBall = true, onConfirm, onSkip }) {
   const videoRef = useRef(null);
   const [url, setUrl] = useState(null);
@@ -22,8 +23,13 @@ export default function PhasePicker({ file, initial, allowBall = true, onConfirm
   const [ball, setBall] = useState({ release: null, bounce: null, end: null });
   const [now, setNow] = useState(0);
   const [, force] = useState(0);
+  const [busy, setBusy] = useState(false);
 
-  useEffect(() => { const u = URL.createObjectURL(file); setUrl(u); return () => URL.revokeObjectURL(u); }, [file]);
+  useEffect(() => {
+    const u = URL.createObjectURL(file);
+    setUrl(u);
+    return () => URL.revokeObjectURL(u);
+  }, [file]);
 
   const onMeta = () => {
     const d = videoRef.current?.duration || 0;
@@ -38,126 +44,389 @@ export default function PhasePicker({ file, initial, allowBall = true, onConfirm
   };
 
   const seek = (t) => {
-    const v = videoRef.current; if (!v) return;
+    const v = videoRef.current;
+    if (!v) return;
     v.pause();
     const c = Math.max(0, Math.min((v.duration || 0) - 0.001, t));
-    v.currentTime = c; setNow(c);
+    v.currentTime = c;
+    setNow(c);
   };
+
   const isBall = BALL.some((b) => b.key === active);
   const cur = isBall ? (ball[active]?.t ?? now) : (times[active] ?? now);
+
   const setActiveTime = (t) => {
     const c = Math.max(0, Math.min(dur, t));
     if (!isBall) setTimes((p) => ({ ...p, [active]: c }));
     seek(c);
   };
+
   const pick = (k) => {
     setActive(k);
     const b = BALL.find((x) => x.key === k);
-    if (b) { if (ball[k]) seek(ball[k].t); }
-    else if (times[k] != null) seek(times[k]);
+    if (b) {
+      if (ball[k]) seek(ball[k].t);
+    } else if (times[k] != null) {
+      seek(times[k]);
+    }
   };
 
-  // tap on the video -> normalized position of the VISIBLE video picture (object-fit: contain)
+  // Tap parent video area, not the native video element.
   const onTap = (e) => {
     if (!isBall) return;
-    const v = videoRef.current; if (!v || !v.videoWidth) return;
-    // Use the actual displayed video rectangle (not the outer player box).
-    // This keeps taps accurate on Android when object-fit:contain adds bars.
+
+    const v = videoRef.current;
+    if (!v || !v.videoWidth || !v.videoHeight) return;
+
     const r = v.getBoundingClientRect();
     const scale = Math.min(r.width / v.videoWidth, r.height / v.videoHeight);
-    const dw = v.videoWidth * scale, dh = v.videoHeight * scale;
-    const ox = r.left + (r.width - dw) / 2, oy = r.top + (r.height - dh) / 2;
-    const x = (e.clientX - ox) / dw, y = (e.clientY - oy) / dh;
+    const dw = v.videoWidth * scale;
+    const dh = v.videoHeight * scale;
+    const ox = r.left + (r.width - dw) / 2;
+    const oy = r.top + (r.height - dh) / 2;
+
+    const x = (e.clientX - ox) / dw;
+    const y = (e.clientY - oy) / dh;
+
     if (x < 0 || x > 1 || y < 0 || y > 1) return;
+
     e.preventDefault?.();
-    setBall((p) => ({ ...p, [active]: { x, y, t: v.currentTime } }));
-  };
-  const dotPos = (p) => {
-    const v = videoRef.current; if (!v || !v.videoWidth) return null;
-    const r = v.getBoundingClientRect(), host = v.parentElement.getBoundingClientRect();
-    const scale = Math.min(r.width / v.videoWidth, r.height / v.videoHeight);
-    const dw = v.videoWidth * scale, dh = v.videoHeight * scale;
-    return { left: r.left - host.left + (r.width - dw) / 2 + p.x * dw, top: r.top - host.top + (r.height - dh) / 2 + p.y * dh };
+
+    const point = {
+      x: Math.max(0, Math.min(1, x)),
+      y: Math.max(0, Math.min(1, y)),
+      t: v.currentTime,
+    };
+
+    setBall((p) => ({ ...p, [active]: point }));
   };
 
-  const [busy, setBusy] = useState(false);
+  const dotPos = (p) => {
+    const v = videoRef.current;
+    if (!v || !v.videoWidth) return null;
+
+    const r = v.getBoundingClientRect();
+    const host = v.parentElement.getBoundingClientRect();
+    const scale = Math.min(r.width / v.videoWidth, r.height / v.videoHeight);
+    const dw = v.videoWidth * scale;
+    const dh = v.videoHeight * scale;
+
+    return {
+      left: r.left - host.left + (r.width - dw) / 2 + p.x * dw,
+      top: r.top - host.top + (r.height - dh) / 2 + p.y * dh,
+    };
+  };
+
   const snap = async (t) => {
-    const v = videoRef.current; if (!v) return null;
-    await new Promise((resolve) => { const to = setTimeout(resolve, 5000); v.onseeked = () => { clearTimeout(to); resolve(); }; v.currentTime = Math.max(0, Math.min((v.duration || t) - 0.001, t)); });
+    const v = videoRef.current;
+    if (!v) return null;
+
+    await new Promise((resolve) => {
+      const to = setTimeout(resolve, 5000);
+      v.onseeked = () => {
+        clearTimeout(to);
+        resolve();
+      };
+      v.currentTime = Math.max(0, Math.min((v.duration || t) - 0.001, t));
+    });
+
     await new Promise((r) => setTimeout(r, 80));
-    const c = document.createElement("canvas"); c.width = v.videoWidth; c.height = v.videoHeight;
+
+    const c = document.createElement("canvas");
+    c.width = v.videoWidth;
+    c.height = v.videoHeight;
     c.getContext("2d").drawImage(v, 0, 0, c.width, c.height);
+
     return { dataUrl: c.toDataURL("image/jpeg", 0.85), aspect: c.width / c.height };
   };
+
   const confirm = async () => {
     setBusy(true);
     let shots = null;
-    try { shots = { stance: await snap(times.stance), impact: await snap(times.impact), followThrough: await snap(times.followThrough) }; } catch { shots = null; }
-    onConfirm({ stanceSec: times.stance, contactSec: times.impact, followThroughSec: times.followThrough, ball: ballSet ? ball : null, shots });
+
+    try {
+      shots = {
+        stance: await snap(times.stance),
+        impact: await snap(times.impact),
+        followThrough: await snap(times.followThrough),
+      };
+    } catch {
+      shots = null;
+    }
+
+    onConfirm({
+      stanceSec: times.stance,
+      contactSec: times.impact,
+      followThroughSec: times.followThrough,
+      ball: ballSet ? ball : null,
+      shots,
+    });
   };
 
-  const valid = times.stance != null && times.stance < times.impact && times.impact < times.followThrough;
-  const ballSet = ball.release && ball.bounce && ball.end;
-  const ballOk = !ballSet || (ball.release.t < ball.bounce.t && ball.bounce.t < ball.end.t);
-  const anyBall = ball.release || ball.bounce || ball.end;
+  const valid = times.stance != null && times.impact != null &&
+    times.followThrough != null &&
+    times.stance < times.impact &&
+    times.impact < times.followThrough;
+
+  const ballSet = !!(ball.release && ball.bounce && ball.end);
+  const ballOk = !ballSet ||
+    (ball.release.t < ball.bounce.t && ball.bounce.t < ball.end.t);
+
+  const anyBall = !!(ball.release || ball.bounce || ball.end);
   const canGo = valid && ballOk && (!anyBall || ballSet);
+
   const hint = (PHASES.concat(BALL).find((p) => p.key === active) || {}).hint;
+
   const tabBtn = (p, val, isB) => (
-    <button key={p.key} onClick={() => pick(p.key)}
-      style={{ flex: 1, padding: "9px 2px", borderRadius: 10, border: active === p.key ? "2px solid " + (isB ? "#ef4444" : "#22c55e") : "1px solid #334", background: active === p.key ? (isB ? "#3a1313" : "#12301f") : "#111723", color: "#fff", fontSize: 12, fontWeight: 700 }}>
-      {p.label}<br /><span style={{ fontWeight: 400, fontSize: 11, opacity: 0.8 }}>{val}</span>
+    <button
+      key={p.key}
+      onClick={() => pick(p.key)}
+      style={{
+        flex: 1,
+        padding: "9px 2px",
+        borderRadius: 10,
+        border: active === p.key
+          ? "2px solid " + (isB ? "#ef4444" : "#22c55e")
+          : "1px solid #334",
+        background: active === p.key
+          ? (isB ? "#3a1313" : "#12301f")
+          : "#111723",
+        color: "#fff",
+        fontSize: 12,
+        fontWeight: 700,
+      }}
+    >
+      {p.label}
+      <br />
+      <span style={{ fontWeight: 400, fontSize: 11, opacity: 0.8 }}>{val}</span>
     </button>
   );
 
   return createPortal(
-    <div style={{ position: "fixed", inset: 0, zIndex: 2147483000, background: "#05070B", color: "#fff", overflowY: "auto", padding: 16 }}>
+    <div style={{
+      position: "fixed",
+      inset: 0,
+      zIndex: 2147483000,
+      background: "#05070B",
+      color: "#fff",
+      overflowY: "auto",
+      padding: 16,
+    }}>
       <div style={{ maxWidth: 520, margin: "0 auto" }}>
-        <div style={{ fontWeight: 800, fontSize: 18, marginBottom: 4 }}>Exact frame chuno</div>
+        <div style={{ fontWeight: 800, fontSize: 18, marginBottom: 4 }}>
+          Exact frame chuno
+        </div>
+
         <div style={{ fontSize: 13, opacity: 0.75, marginBottom: 12 }}>
-          Har tab par jao, slider ya ◀ ▶ se sahi frame par roko. Phir "Confirm" dabao — angle isi frame se nikalenge.
+          Har tab par jao, slider ya ◀ ▶ se sahi frame par roko.
+          Phir Confirm dabao.
         </div>
-        <div style={{ position: "relative" }}>
-          <video ref={videoRef} src={url || undefined} muted playsInline preload="auto" onLoadedMetadata={onMeta} onPointerUp={onTap}
+
+        <div
+          style={{ position: "relative", touchAction: "pan-y" }}
+          onPointerUp={onTap}
+        >
+          <video
+            ref={videoRef}
+            src={url || undefined}
+            muted
+            playsInline
+            preload="auto"
+            onLoadedMetadata={onMeta}
             onSeeked={() => force((n) => n + 1)}
-            onTimeUpdate={() => { const v = videoRef.current; if (v && !v.paused) setNow(v.currentTime); }}
-            style={{ width: "100%", maxHeight: "48vh", background: "#000", borderRadius: 12, objectFit: "contain", display: "block", touchAction: "manipulation" }} />
+            onTimeUpdate={() => {
+              const v = videoRef.current;
+              if (v && !v.paused) setNow(v.currentTime);
+            }}
+            style={{
+              width: "100%",
+              maxHeight: "48vh",
+              background: "#000",
+              borderRadius: 12,
+              objectFit: "contain",
+              display: "block",
+              pointerEvents: "none",
+            }}
+          />
+
           {allowBall && (() => {
-            const a = ball.release && dotPos(ball.release), b = ball.bounce && dotPos(ball.bounce), c = ball.end && dotPos(ball.end);
-            return a && b && c ? <svg aria-hidden="true" viewBox={`0 0 ${videoRef.current?.parentElement?.clientWidth || 520} ${videoRef.current?.parentElement?.clientHeight || 300}`} preserveAspectRatio="none" style={{ position: "absolute", inset: 0, width: "100%", height: "100%", pointerEvents: "none", overflow: "visible" }}>
-              <polyline points={`${a.left},${a.top} ${b.left},${b.top} ${c.left},${c.top}`} fill="none" stroke="#ef4444" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" />
-            </svg> : null;
+            const a = ball.release && dotPos(ball.release);
+            const b = ball.bounce && dotPos(ball.bounce);
+            const c = ball.end && dotPos(ball.end);
+            const points = [a, b, c].filter(Boolean);
+
+            if (!points.length) return null;
+
+            const width = videoRef.current?.parentElement?.clientWidth || 520;
+            const height = videoRef.current?.parentElement?.clientHeight || 300;
+
+            return (
+              <svg
+                aria-hidden="true"
+                viewBox={`0 0 ${width} ${height}`}
+                preserveAspectRatio="none"
+                style={{
+                  position: "absolute",
+                  inset: 0,
+                  width: "100%",
+                  height: "100%",
+                  pointerEvents: "none",
+                  overflow: "visible",
+                }}
+              >
+                {points.length >= 2 && (
+                  <polyline
+                    points={points.map((p) => `${p.left},${p.top}`).join(" ")}
+                    fill="none"
+                    stroke="#ef4444"
+                    strokeWidth="4"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                )}
+
+                {points.map((p, i) => (
+                  <g key={i}>
+                    <circle cx={p.left} cy={p.top} r="10" fill="#ef4444" />
+                    <circle cx={p.left} cy={p.top} r="10" fill="none" stroke="#fff" strokeWidth="2" />
+                    <text
+                      x={p.left}
+                      y={p.top + 4}
+                      textAnchor="middle"
+                      fontSize="10"
+                      fontWeight="bold"
+                      fill="#fff"
+                    >
+                      {i + 1}
+                    </text>
+                  </g>
+                ))}
+              </svg>
+            );
           })()}
-          {allowBall && BALL.map((b) => { const p = ball[b.key]; const pos = p && dotPos(p); return pos ? (
-            <div key={b.key} style={{ position: "absolute", left: pos.left - 8, top: pos.top - 8, width: 16, height: 16, borderRadius: 8, border: "2px solid #fff", background: "#ef4444", pointerEvents: "none", opacity: active === b.key ? 1 : 0.6 }} />
-          ) : null; })}
         </div>
+
         <div style={{ display: "flex", gap: 6, margin: "12px 0 6px" }}>
-          {PHASES.map((p) => tabBtn(p, times[p.key] != null ? times[p.key].toFixed(2) + "s" : "-", false))}
+          {PHASES.map((p) =>
+            tabBtn(p, times[p.key] != null ? times[p.key].toFixed(2) + "s" : "-", false)
+          )}
         </div>
+
         {allowBall && (
           <>
-            <div style={{ fontSize: 12, opacity: 0.7, margin: "8px 0 4px" }}>Ball ki laal line (optional) — ball ke 3 point TAP karo:</div>
+            <div style={{ fontSize: 12, opacity: 0.7, margin: "8px 0 4px" }}>
+              Ball ki laal line — 3 points tap karo:
+            </div>
+
             <div style={{ display: "flex", gap: 6, marginBottom: 6 }}>
-              {BALL.map((b) => tabBtn(b, ball[b.key] ? "✓ " + ball[b.key].t.toFixed(2) + "s" : "tap", true))}
+              {BALL.map((b) =>
+                tabBtn(b, ball[b.key] ? "✓ " + ball[b.key].t.toFixed(2) + "s" : "tap", true)
+              )}
+            </div>
+
+            <div style={{ fontSize: 11, color: "#f87171", marginTop: 5 }}>
+              Selected points: {[ball.release, ball.bounce, ball.end].filter(Boolean).length}/3
             </div>
           </>
         )}
-        <div style={{ fontSize: 12, opacity: 0.75, margin: "8px 0" }}>{hint}</div>
-        <input type="range" min={0} max={dur || 1} step={0.01} value={cur} onChange={(e) => setActiveTime(parseFloat(e.target.value))} style={{ width: "100%" }} />
+
+        <div style={{ fontSize: 12, opacity: 0.75, margin: "8px 0" }}>
+          {hint}
+        </div>
+
+        <input
+          type="range"
+          min={0}
+          max={dur || 1}
+          step={0.01}
+          value={cur}
+          onChange={(e) => setActiveTime(parseFloat(e.target.value))}
+          style={{ width: "100%" }}
+        />
+
         <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
           {[[-0.1, "◀◀"], [-0.033, "◀"], [0.033, "▶"], [0.1, "▶▶"]].map(([d, l]) => (
-            <button key={l} onClick={() => setActiveTime(cur + d)} style={{ flex: 1, padding: 10, borderRadius: 10, background: "#1b2333", color: "#fff", border: "1px solid #334", fontSize: 16 }}>{l}</button>
+            <button
+              key={l}
+              onClick={() => setActiveTime(cur + d)}
+              style={{
+                flex: 1,
+                padding: 10,
+                borderRadius: 10,
+                background: "#1b2333",
+                color: "#fff",
+                border: "1px solid #334",
+                fontSize: 16,
+              }}
+            >
+              {l}
+            </button>
           ))}
         </div>
-        {!valid && <div style={{ color: "#f87171", fontSize: 12, marginTop: 10 }}>Order sahi rakho: Stance → Impact → Follow-through (time badhta hua).</div>}
-        {anyBall && !ballSet && <div style={{ color: "#f87171", fontSize: 12, marginTop: 10 }}>Ball line ke liye teeno tap karo (Release, Bounce, Aage), warna teeno hata do ("Ball reset").</div>}
-        {ballSet && !ballOk && <div style={{ color: "#f87171", fontSize: 12, marginTop: 10 }}>Ball ka order: Release → Bounce → Aage (time badhta hua).</div>}
-        {anyBall && <button onClick={() => setBall({ release: null, bounce: null, end: null })} style={{ marginTop: 8, background: "transparent", color: "#9aa4b5", border: 0, fontSize: 12 }}>Ball reset</button>}
-        <button disabled={!canGo || busy} onClick={confirm}
-          style={{ width: "100%", marginTop: 14, padding: 14, borderRadius: 12, background: canGo ? "#22c55e" : "#334", color: "#05110a", fontWeight: 800, fontSize: 15, border: 0 }}>
+
+        {!valid && (
+          <div style={{ color: "#f87171", fontSize: 12, marginTop: 10 }}>
+            Order sahi rakho: Stance → Impact → Follow-through (time badhta hua).
+          </div>
+        )}
+
+        {anyBall && !ballSet && (
+          <div style={{ color: "#f87171", fontSize: 12, marginTop: 10 }}>
+            Ball line ke liye teeno points select karo, ya Ball reset karo.
+          </div>
+        )}
+
+        {ballSet && !ballOk && (
+          <div style={{ color: "#f87171", fontSize: 12, marginTop: 10 }}>
+            Ball ka order sahi rakho: Release → Bounce → Aage (time badhta hua).
+          </div>
+        )}
+
+        {anyBall && (
+          <button
+            onClick={() => setBall({ release: null, bounce: null, end: null })}
+            style={{
+              marginTop: 8,
+              background: "transparent",
+              color: "#9aa4b5",
+              border: 0,
+              fontSize: 12,
+            }}
+          >
+            Ball reset
+          </button>
+        )}
+
+        <button
+          disabled={!canGo || busy}
+          onClick={confirm}
+          style={{
+            width: "100%",
+            marginTop: 14,
+            padding: 14,
+            borderRadius: 12,
+            background: canGo ? "#22c55e" : "#334",
+            color: "#05110a",
+            fontWeight: 800,
+            fontSize: 15,
+            border: 0,
+          }}
+        >
           {busy ? "Photos le raha hai..." : "Confirm — is frame se analyze karo"}
         </button>
-        <button onClick={onSkip} style={{ width: "100%", marginTop: 8, padding: 10, background: "transparent", color: "#9aa4b5", border: 0, fontSize: 13 }}>
+
+        <button
+          onClick={onSkip}
+          style={{
+            width: "100%",
+            marginTop: 8,
+            padding: 10,
+            background: "transparent",
+            color: "#9aa4b5",
+            border: 0,
+            fontSize: 13,
+          }}
+        >
           Auto rehne do
         </button>
       </div>
