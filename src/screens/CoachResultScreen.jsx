@@ -38,7 +38,7 @@ export default function CoachResultScreen({
   const canVisual = canUseThreeFrameVisual(planTier);
   const showSkeleton = canVisual;
   // Ball tracking ₹499+ (video_499, special_coach) ka feature hai.
-  const canBall = canGenerateVideo(planTier);
+  const canBall = canGenerateVideo(planTier) || (planTier === "pro_99" && ballTrack?.source === "manual");
   if (!canBall) { ballTrack = null; ballLine = null; }
   const ballFound = canBall && ballTrack?.points?.length >= 6;
   if (!ballFound) ballLine = null;
