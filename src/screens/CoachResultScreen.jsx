@@ -1,3 +1,4 @@
+
 import React, { useState } from "react";
 import { Check, ChevronDown, Flame, Sparkles, TrendingUp, TrendingDown, AlertCircle, Share2, Quote } from "lucide-react";
 import { GlassCard, SolidButton, MetricBox, AdSlot, C } from "../components/ui";
@@ -37,7 +38,8 @@ export default function CoachResultScreen({
   // Free plan: sirf text result. Skeleton/video/frames ₹99+ plans me.
   const canVisual = canUseThreeFrameVisual(planTier);
   const showSkeleton = canVisual;
-  // Ball tracking ₹499+ (video_499, special_coach) ka feature hai.
+
+  // Manual ball tracking ₹99 Pro par bhi allowed hai.
   const canBall = canGenerateVideo(planTier) || (planTier === "pro_99" && ballTrack?.source === "manual");
   if (!canBall) { ballTrack = null; ballLine = null; }
   const ballFound = canBall && ballTrack?.points?.length >= 6;
@@ -112,13 +114,16 @@ export default function CoachResultScreen({
         </button>
       )}
 
-      {/* Stance → Impact → Follow-Through — one frozen frame can't judge a
-          shot fairly (looks fine at contact, falls apart after), so we show
-          the real sequence. Swipeable on mobile; all positioning here is
-          inline style, not Tailwind, so it never depends on a build's class
-          list — this box must render correctly every single time. */}
-      {canVisual && analysisFile && analysisFrames?.length > 0 && (
-        <VideoAnalysisOverlay file={analysisFile} frames={analysisFrames} category={category} handedness={handedness} ballTrack={ballTrack} />
+      {/* Manual ball points ke saath bhi overlay render hoga,
+          chahe analysisFrames empty hon. */}
+      {canVisual && analysisFile && (analysisFrames?.length > 0 || ballTrack?.points?.length >= 4) && (
+        <VideoAnalysisOverlay
+          file={analysisFile}
+          frames={analysisFrames || []}
+          category={category}
+          handedness={handedness}
+          ballTrack={ballTrack}
+        />
       )}
 
       {canBall && canVisual && !ballFound && (
