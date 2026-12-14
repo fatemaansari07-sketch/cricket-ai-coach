@@ -334,13 +334,23 @@ export default function AnalyzeScreen({ isPaid, onPlanReady, setTab }) {
           }
         };
 
-        const midShot = await captureAligned(r.skeletonAtSeconds, r.skeletonLandmarks);
+        // Teeno photos HAMESHA user ke chune hue pal par (picker) — skeleton na mile tab bhi photo dikhegi.
+        const nearestLm = (t) => {
+          if (t == null || !frames?.length) return null;
+          let b = frames[0]; for (const f of frames) if (Math.abs(f.t - t) < Math.abs(b.t - t)) b = f;
+          return b.landmarks;
+        };
+        const tStance = geminiHints?.stanceSec ?? r.stanceSkeleton?.atSeconds ?? null;
+        const tImpact = geminiHints?.contactSec ?? r.skeletonAtSeconds ?? null;
+        const tFollow = geminiHints?.followThroughSec ?? r.followThroughSkeleton?.atSeconds ?? null;
+
+        const midShot = await captureAligned(tImpact, r.skeletonLandmarks || nearestLm(tImpact));
         if (midShot) { setVideoThumb(midShot.dataUrl); setVideoThumbAspect(midShot.aspect); setVideoThumbNeutral(midShot.neutral); }
 
-        const stanceShot = await captureAligned(r.stanceSkeleton?.atSeconds, r.stanceSkeleton?.landmarks);
+        const stanceShot = await captureAligned(tStance, r.stanceSkeleton?.landmarks || nearestLm(tStance));
         if (stanceShot) { setStanceThumb(stanceShot.dataUrl); setStanceThumbAspect(stanceShot.aspect); setStanceThumbNeutral(stanceShot.neutral); }
 
-        const ftShot = await captureAligned(r.followThroughSkeleton?.atSeconds, r.followThroughSkeleton?.landmarks);
+        const ftShot = await captureAligned(tFollow, r.followThroughSkeleton?.landmarks || nearestLm(tFollow));
         if (ftShot) { setFollowThroughThumb(ftShot.dataUrl); setFollowThroughThumbAspect(ftShot.aspect); setFollowThroughThumbNeutral(ftShot.neutral); }
 
         const { data: inserted, error: insertError } = await supabase.from("analyses").insert({
