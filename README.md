@@ -103,3 +103,4 @@ Current limitation: it checks **one representative frame**, not the full motion 
 - `Speed Gun` is a local phone-camera prototype and labels results as estimates, not Doppler radar readings.
 - ₹99 is the AI Coach tier; ₹499 is the AI Coach Video tier. The schema includes separate Gemini and coaching-video credit buckets; production payment/webhook code should grant and consume those credits server-side.
 - The current V2 credit schema uses 100 visual credits/month for paid plans and 100 video credits/month for ₹499/₹999 tiers. Credit-consuming AI endpoints require authenticated sessions and server-side plan checks.
+this app only for who pasenate in cricket 
