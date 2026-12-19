@@ -76,9 +76,6 @@ export default function PhasePicker({
   const [, force] = useState(0);
   const [busy, setBusy] = useState(false);
 
-  // Video ki asli frame rate (onMeta ke baad estimate hoti hai). Default 30.
-  const [fps, setFps] = useState(30);
-
   useEffect(() => {
     if (!file) return;
 
@@ -102,68 +99,6 @@ export default function PhasePicker({
     v.currentTime = c;
     setNow(c);
   };
-
-  // Video ko thodi der muted chala kar asli frame gap naapo -> fps.
-  const estimateFps = () =>
-    new Promise((resolve) => {
-      const v = videoRef.current;
-
-      if (!v || !v.requestVideoFrameCallback) {
-        resolve(30);
-        return;
-      }
-
-      const gaps = [];
-      let last = null;
-      let done = false;
-      let to = null;
-
-      const finish = () => {
-        if (done) return;
-        done = true;
-        clearTimeout(to);
-        try { v.pause(); } catch { /* ignore */ }
-
-        let f = 30;
-
-        if (gaps.length >= 3) {
-          gaps.sort((a, b) => a - b);
-          const g = gaps[Math.floor(gaps.length / 2)];
-          if (g > 0) f = 1 / g;
-        }
-
-        const COMMON = [24000 / 1001, 24, 25, 30000 / 1001, 30, 48, 50, 60000 / 1001, 60, 120];
-        const hit = COMMON.find((c) => Math.abs(c - f) / c < 0.03);
-        f = hit || Math.round(f * 100) / 100;
-
-        if (!Number.isFinite(f) || f < 5 || f > 240) f = 30;
-        resolve(f);
-      };
-
-      const cb = (_n, meta) => {
-        if (done) return;
-
-        if (last != null && meta.mediaTime > last) {
-          gaps.push(meta.mediaTime - last);
-        }
-
-        last = meta.mediaTime;
-
-        if (gaps.length >= 12) finish();
-        else v.requestVideoFrameCallback(cb);
-      };
-
-      to = setTimeout(finish, 1500);
-
-      try {
-        v.currentTime = 0;
-        v.requestVideoFrameCallback(cb);
-        const pr = v.play();
-        if (pr && pr.catch) pr.catch(finish);
-      } catch {
-        finish();
-      }
-    });
 
   const onMeta = () => {
     const d = videoRef.current?.duration || 0;
@@ -191,11 +126,6 @@ export default function PhasePicker({
 
     setTimes(t);
     seek(t.stance);
-
-    estimateFps().then((f) => {
-      setFps(f);
-      seek(t.stance);
-    });
   };
 
   const isBall = BALL.some((b) => b.key === active);
@@ -222,16 +152,6 @@ export default function PhasePicker({
     const c = Math.max(0, Math.min(dur, t));
     setFineBase(c);
     setActiveTime(c);
-  };
-
-  // Exactly n video frame aage (+) ya peeche (-). Frame ke beech mein seek karte hain
-  // taaki rounding se frame na kood jaye.
-  const stepFrames = (n) => {
-    const idx = Math.floor(cur * fps + 1e-4);
-    const maxIdx = Math.max(0, Math.ceil(dur * fps - 1e-4) - 1);
-    const ni = Math.max(0, Math.min(maxIdx, idx + n));
-
-    coarse((ni + 0.5) / fps);
   };
 
   const pick = (k) => {
@@ -503,14 +423,12 @@ export default function PhasePicker({
         flexDirection: "column",
       }}
     >
-      {/* Video: poori available width aur height, controls neeche */}
-      <div style={{ flex: "1 1 0", minHeight: "40vh", padding: 0, borderBottom: "1px solid #1b2333", display: "flex" }}>
-       <div style={{ width: "100%", height: "100%" }}>
+      {/* Video hamesha upar fixed, scroll nahi hota */}
+      <div style={{ flex: "none", padding: "10px 16px 8px", borderBottom: "1px solid #1b2333" }}>
+       <div style={{ maxWidth: 520, margin: "0 auto" }}>
         <div
           onClick={onTap}
           style={{
-            width: "100%",
-            height: "100%",
             position: "relative",
             touchAction: "manipulation",
             userSelect: "none",
@@ -538,9 +456,9 @@ export default function PhasePicker({
             }}
             style={{
               width: "100%",
-              height: "100%",
+              maxHeight: "38vh",
               background: "#000",
-              borderRadius: 0,
+              borderRadius: 12,
               objectFit: "contain",
               display: "block",
               pointerEvents: "none",
@@ -646,9 +564,9 @@ export default function PhasePicker({
        </div>
       </div>
 
-      {/* Controls: neeche, zaroorat par scroll */}
-      <div style={{ flex: "0 1 auto", minHeight: 0, overflowY: "auto", padding: "10px 12px 20px" }}>
-       <div style={{ maxWidth: 640, margin: "0 auto" }}>
+      {/* Controls: sirf ye hissa scroll hota hai */}
+      <div style={{ flex: 1, minHeight: 0, overflowY: "auto", padding: "12px 16px 24px" }}>
+       <div style={{ maxWidth: 520, margin: "0 auto" }}>
         {step === "phases" && (
           <>
             <div style={{ fontWeight: 800, fontSize: 17, marginBottom: 2 }}>
@@ -837,9 +755,7 @@ export default function PhasePicker({
 
         <div style={{ fontSize: 12, opacity: 0.8, margin: "4px 0", display: "flex", justifyContent: "space-between" }}>
           <span>Bada slider — poori video</span>
-          <span style={{ fontWeight: 700 }}>
-            {cur.toFixed(2)}s · frame {Math.floor(cur * fps + 1e-4)} · {Number(fps.toFixed(2))} fps
-          </span>
+          <span style={{ fontWeight: 700 }}>{cur.toFixed(2)}s</span>
         </div>
 
         <input
@@ -852,37 +768,36 @@ export default function PhasePicker({
           style={{ width: "100%" }}
         />
 
-        {/* Chhe buttons ek hi line: left = peeche, right = aage. Ultra = exactly 1 frame */}
-        <div style={{ display: "flex", gap: 4, marginTop: 10 }}>
-          {[
-            [-10, "◀ Fast", false],
-            [-3, "◀ Slow", false],
-            [-1, "◀ Ultra", true],
-            [1, "Ultra ▶", true],
-            [3, "Slow ▶", false],
-            [10, "Fast ▶", false],
-          ].map(([n, l, ultra]) => (
-            <button
-              key={l}
-              type="button"
-              onClick={() => stepFrames(n)}
-              style={{
-                flex: 1,
-                minWidth: 0,
-                padding: "11px 2px",
-                borderRadius: 10,
-                background: "#1b2333",
-                color: "#fff",
-                border: ultra ? "1px solid #f59e0b" : "1px solid #334",
-                fontSize: 12,
-                fontWeight: 600,
-                whiteSpace: "nowrap",
-              }}
-            >
-              {l}
-            </button>
-          ))}
-        </div>
+        {[
+          { title: "Piche", items: [[-0.1, "◀◀ Tez"], [-0.033, "◀ Slow"], [-0.01, "◀ Ultra slow"]] },
+          { title: "Aage", items: [[0.1, "Tez ▶▶"], [0.033, "Slow ▶"], [0.01, "Ultra slow ▶"]] },
+        ].map((row) => (
+          <div key={row.title} style={{ marginTop: 8 }}>
+            <div style={{ fontSize: 12, opacity: 0.8, marginBottom: 4 }}>{row.title}</div>
+
+            <div style={{ display: "flex", gap: 8 }}>
+              {row.items.map(([d, l]) => (
+                <button
+                  key={l}
+                  type="button"
+                  onClick={() => coarse(cur + d)}
+                  style={{
+                    flex: 1,
+                    padding: "10px 4px",
+                    borderRadius: 10,
+                    background: "#1b2333",
+                    color: "#fff",
+                    border: Math.abs(d) < 0.02 ? "1px solid #f59e0b" : "1px solid #334",
+                    fontSize: 13,
+                    fontWeight: 600,
+                  }}
+                >
+                  {l}
+                </button>
+              ))}
+            </div>
+          </div>
+        ))}
 
         <div style={{ fontSize: 12, opacity: 0.8, margin: "12px 0 4px" }}>
           Fine slider — bahut chhota (±0.5 second)
